@@ -1,7 +1,9 @@
 from celery.exceptions import MaxRetriesExceededError
+from googleapiclient.errors import HttpError
 
 from app.core.database import SessionLocal
 from app.models.track import Track, TrackStatus
+from app.services.audio_processor import RetryableAudioError
 from app.worker.celery_app import celery_app
 
 
@@ -23,13 +25,18 @@ def process_track_pipeline(self, track_id: int):
         upload_results(track, result, db)
         track.status = TrackStatus.COMPLETED
         db.commit()
+    except (RetryableAudioError, HttpError) as exc:
+        try:
+            raise self.retry(exc=exc, countdown=2 ** self.request.retries)
+        except MaxRetriesExceededError:
+            track.status = TrackStatus.FAILED
+            track.error_message = "A transient external service failed after maximum retries."
+            db.commit()
+            raise
     except Exception as exc:
         track.status = TrackStatus.FAILED
         track.error_message = str(exc)
         db.commit()
-        try:
-            raise self.retry(exc=exc, countdown=2 ** self.request.retries)
-        except MaxRetriesExceededError:
-            raise
+        raise
     finally:
         db.close()

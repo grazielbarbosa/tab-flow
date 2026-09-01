@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     google_client_secrets_file: str = "client_secret.json"
     google_credentials_file: str = "./storage/google_credentials.json"
     google_redirect_uri: str = "http://localhost:8000/api/auth/google/callback"
+    session_secret: str = "change-me-in-production"
+    session_https_only: bool = False
+    subprocess_timeout_seconds: int = 3600
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

@@ -48,8 +48,11 @@ docker compose up --build
 - `GOOGLE_CLIENT_SECRETS_FILE` (padrão: `client_secret.json`)
 - `GOOGLE_CREDENTIALS_FILE` (padrão: `./storage/google_credentials.json`)
 - `GOOGLE_REDIRECT_URI` (padrão: `http://localhost:8000/api/auth/google/callback`)
+- `SESSION_SECRET` (obrigatória no Compose; use um segredo forte em produção)
+- `SESSION_HTTPS_ONLY` (padrão: `false`; use `true` em produção com HTTPS)
+- `SUBPROCESS_TIMEOUT_SECONDS` (padrão: `3600`)
 
-O Compose define `DATABASE_URL`, `REDIS_URL` e `STORAGE_ROOT` para API e worker. O arquivo de segredo OAuth não é fornecido pelo repositório: configure-o externamente e nunca o versione.
+O Compose define banco, Redis, armazenamento, sessão e caminhos OAuth para API e worker. Crie `.env` a partir de `.env.example` e forneça `src/client_secret.json` externamente; nunca versione segredos.
 
 ## Fluxo funcional
 
@@ -67,21 +70,21 @@ O Compose define `DATABASE_URL`, `REDIS_URL` e `STORAGE_ROOT` para API e worker.
 - Alterações de schema devem incluir migração Alembic quando a infraestrutura de migrações for criada; `Base.metadata.create_all()` é apenas o mecanismo atual de inicialização.
 - Não use dados mockados, stubs permanentes ou respostas falsas para yt-dlp, Demucs, Basic Pitch, music21, Google Docs ou Drive.
 - Para novas integrações externas, teste falhas, retries e idempotência sem fazer chamadas reais durante testes automatizados.
-- Não exponha tokens, conteúdo de `client_secret.json`, credenciais Google ou stack traces nas respostas HTTP.
+- Não exponha tokens, conteúdo de `client_secret.json`, credenciais Google ou stack traces nas respostas HTTP. O OAuth usa sessão assinada e exige `state`; produção deve usar `SESSION_HTTPS_ONLY=true`.
 - Normalize e valide URLs antes de persistir; mantenha a restrição unique e trate concorrência na criação de tracks.
 - Preserve os diretórios compartilhados e use caminhos derivados de `STORAGE_ROOT`.
 - Mantenha os containers sem credenciais embutidas na imagem e evite publicar Redis fora do necessário.
 
 ## Riscos conhecidos a considerar
 
-- Não existem healthchecks; `depends_on` não garante que Redis esteja pronto.
+- Redis possui healthcheck e `depends_on` condicionado à saúde, mas chamadas ainda devem tratar indisponibilidade.
 - API e worker compartilham um SQLite no volume, sujeito a locks e limitações de concorrência.
 - O retry atual do Celery pode repetir o pipeline inteiro e repetir uploads parciais; mudanças nessa área devem tornar as etapas idempotentes.
 - O OAuth armazena credenciais localmente em um arquivo e o estado OAuth precisa ser persistido e validado para proteção contra CSRF em produção.
 - A função de tabs atual gera uma representação numérica simples de pitches; ela não é ainda uma tablatura completa por cordas, casas e duração.
-- O campo `google_drive_mxl_url` guarda uma única URL embora o pipeline possa gerar mais de um arquivo MusicXML.
+- O campo `google_drive_mxl_url` guarda um JSON com as URLs dos arquivos MusicXML enviados.
 - As dependências estão sem versões fixadas; mudanças de dependência devem ser avaliadas para Python 3.11 e OCI ARM.
-- `storage/`, SQLite, `__pycache__/`, `.env` e arquivos de credenciais devem ser ignorados pelo Git quando a política do repositório for configurada.
+- `storage/`, SQLite, `__pycache__/`, `.env` e arquivos de credenciais são ignorados pelo `.gitignore`; preserve apenas `storage/.gitkeep`.
 
 ## Validação antes de concluir
 

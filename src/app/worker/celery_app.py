@@ -8,4 +8,9 @@ celery_app = Celery(
     backend=settings.redis_url,
     include=["app.worker.tasks"],
 )
-celery_app.conf.update(task_track_started=True, result_expires=3600)
+celery_app.conf.update(
+    task_track_started=True,
+    result_expires=3600,
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+)

@@ -1,8 +1,8 @@
+import json
 from pathlib import Path
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import InstalledAppFlow
 from google_auth_oauthlib.flow import Flow
 from sqlalchemy.orm import Session
 
@@ -38,10 +38,7 @@ def get_google_credentials() -> Credentials:
         credentials.refresh(Request())
         credentials_path.write_text(credentials.to_json(), encoding="utf-8")
     if not credentials or not credentials.valid:
-        flow = InstalledAppFlow.from_client_secrets_file(settings.google_client_secrets_file, SCOPES)
-        credentials = flow.run_local_server(port=0)
-        credentials_path.parent.mkdir(parents=True, exist_ok=True)
-        credentials_path.write_text(credentials.to_json(), encoding="utf-8")
+        raise RuntimeError("Google credentials are not configured")
     return credentials
 
 
@@ -55,22 +52,23 @@ def upload_results(track: Track, result: dict, db: Session) -> None:
     docs = build("docs", "v1", credentials=credentials)
     document = docs.documents().create(body={"title": track.title or track.video_id}).execute()
     document_id = document["documentId"]
-    tabs = result.get("tabs", "")
+    document_text = f"{track.title or track.video_id}\nBPM: {track.bpm or 'Unknown'}\n{result.get('tabs', '')}\n"
     docs.documents().batchUpdate(
         documentId=document_id,
         body={
             "requests": [
-                {"insertText": {"endOfSegmentLocation": {}, "text": f"{track.title or track.video_id}\nBPM: {track.bpm or 'Unknown'}\n{tabs}\n"}},
-                {"updateTextStyle": {"range": {"startIndex": 1, "endIndex": len(tabs) + len(track.title or track.video_id) + 15}, "textStyle": {"weightedFontFamily": {"fontFamily": "Courier New"}}, "fields": "weightedFontFamily"}},
+                {"insertText": {"endOfSegmentLocation": {}, "text": document_text}},
+                {"updateTextStyle": {"range": {"startIndex": 1, "endIndex": 1 + len(document_text)}, "textStyle": {"weightedFontFamily": {"fontFamily": "Courier New"}}, "fields": "weightedFontFamily"}},
             ]
         },
     ).execute()
 
     drive = build("drive", "v3", credentials=credentials)
-    drive_url = None
+    drive_urls = []
     for mxl_path in result["mxl"]:
         uploaded = drive.files().create(body={"name": mxl_path.name}, media_body=MediaFileUpload(str(mxl_path), mimetype="application/vnd.recordare.musicxml"), fields="id,webViewLink").execute()
-        drive_url = uploaded.get("webViewLink")
+        if uploaded.get("webViewLink"):
+            drive_urls.append(uploaded["webViewLink"])
     track.google_doc_url = f"https://docs.google.com/document/d/{document_id}/edit"
-    track.google_drive_mxl_url = drive_url
+    track.google_drive_mxl_url = json.dumps(drive_urls)
     db.commit()

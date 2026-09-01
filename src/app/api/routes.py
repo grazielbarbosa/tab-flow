@@ -1,7 +1,9 @@
-from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+import re
+from urllib.parse import parse_qs, urlparse, urlunparse
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -9,6 +11,8 @@ from app.models.track import Track, TrackStatus
 from app.worker.celery_app import celery_app
 
 router = APIRouter()
+YOUTUBE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
+YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
 
 
 class TrackCreate(BaseModel):
@@ -26,27 +30,48 @@ class TrackResponse(BaseModel):
 
 
 def extract_video_id(url: str) -> str:
-    parsed = urlparse(url)
-    if parsed.hostname in {"youtu.be"}:
-        return parsed.path.strip("/")
-    if parsed.hostname and parsed.hostname.endswith("youtube.com"):
+    parsed = urlparse(url.strip())
+    hostname = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or hostname not in YOUTUBE_HOSTS:
+        raise HTTPException(status_code=422, detail="URL must be a valid YouTube video URL")
+    if hostname == "youtu.be":
+        video_id = parsed.path.strip("/")
+    else:
         video_id = parse_qs(parsed.query).get("v", [None])[0]
-        if video_id:
-            return video_id
-    raise HTTPException(status_code=422, detail="URL must be a valid YouTube video URL")
+    if not video_id or not YOUTUBE_ID_PATTERN.fullmatch(video_id):
+        raise HTTPException(status_code=422, detail="URL must be a valid YouTube video URL")
+    return video_id
+
+
+def canonicalize_url(url: str, video_id: str) -> str:
+    return urlunparse(("https", "www.youtube.com", "/watch", "", f"v={video_id}", ""))
 
 
 @router.post("/tracks", response_model=TrackResponse, status_code=status.HTTP_202_ACCEPTED)
 def create_track(payload: TrackCreate, db: Session = Depends(get_db)):
-    existing = db.query(Track).filter(Track.youtube_url == payload.url).first()
+    video_id = extract_video_id(payload.url)
+    canonical_url = canonicalize_url(payload.url, video_id)
+    existing = db.query(Track).filter(Track.video_id == video_id).first()
     if existing:
         return track_response(existing)
 
-    track = Track(youtube_url=payload.url, video_id=extract_video_id(payload.url))
+    track = Track(youtube_url=canonical_url, video_id=video_id)
     db.add(track)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.query(Track).filter(Track.video_id == video_id).first()
+        if existing:
+            return track_response(existing)
+        raise HTTPException(status_code=409, detail="Track already exists") from None
     db.refresh(track)
-    celery_app.send_task("app.worker.tasks.process_track_pipeline", args=[track.id])
+    try:
+        celery_app.send_task("app.worker.tasks.process_track_pipeline", args=[track.id])
+    except Exception:
+        db.delete(track)
+        db.commit()
+        raise HTTPException(status_code=503, detail="Task queue is unavailable") from None
     return track_response(track)
 
 

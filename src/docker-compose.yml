@@ -8,10 +8,17 @@ services:
       DATABASE_URL: sqlite:////storage/tabflow.db
       REDIS_URL: redis://redis:6379/0
       STORAGE_ROOT: /storage
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-false}
+      GOOGLE_CLIENT_SECRETS_FILE: /run/secrets/google_client_secrets
+      GOOGLE_CREDENTIALS_FILE: /storage/google_credentials.json
     volumes:
       - ./storage:/storage
+    secrets:
+      - google_client_secrets
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
 
   worker:
     build: .
@@ -20,12 +27,26 @@ services:
       DATABASE_URL: sqlite:////storage/tabflow.db
       REDIS_URL: redis://redis:6379/0
       STORAGE_ROOT: /storage
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-false}
+      GOOGLE_CLIENT_SECRETS_FILE: /run/secrets/google_client_secrets
+      GOOGLE_CREDENTIALS_FILE: /storage/google_credentials.json
     volumes:
       - ./storage:/storage
+    secrets:
+      - google_client_secrets
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+secrets:
+  google_client_secrets:
+    file: ./client_secret.json
