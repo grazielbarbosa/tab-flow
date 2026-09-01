@@ -1,0 +1,92 @@
+# AGENTS.md
+
+## Escopo e raiz do projeto
+
+- A raiz deste repositório Git é `tab-flow/`.
+- O código executável e os arquivos de infraestrutura ficam em `tab-flow/src/`.
+- Execute comandos da aplicação a partir de `tab-flow/src/`, salvo indicação contrária.
+- A especificação funcional é `src/PROJECT_SPEC.md`; alterações que mudem o comportamento do pipeline devem continuar compatíveis com ela.
+- O README atual é mínimo. Não trate documentação ausente como evidência de comportamento não implementado.
+
+## Estrutura
+
+- `src/app/main.py`: cria a aplicação FastAPI, registra routers e cria as tabelas no startup.
+- `src/app/api/routes.py`: criação e consulta de tracks.
+- `src/app/api/auth.py`: início e callback do OAuth do Google.
+- `src/app/core/config.py`: configurações via `pydantic-settings` e variáveis de ambiente.
+- `src/app/core/database.py`: engine SQLAlchemy, `SessionLocal`, `Base` e dependency de sessão.
+- `src/app/models/track.py`: `Track` e `TrackStatus`.
+- `src/app/worker/celery_app.py`: aplicação Celery usando Redis como broker/backend.
+- `src/app/worker/tasks.py`: task `process_track_pipeline`.
+- `src/app/services/audio_processor.py`: yt-dlp, Demucs, librosa, Basic Pitch e music21.
+- `src/app/services/google_workspace.py`: OAuth, Google Docs e Google Drive.
+- `src/docker-compose.yml`: serviços `api`, `worker` e `redis`.
+- `src/storage/`: volume de áudio, MIDI, MusicXML e banco SQLite local.
+
+## Comandos
+
+A partir de `tab-flow/src/`:
+
+```powershell
+pip install -r requirements.txt
+python -m compileall -q app
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+celery -A app.worker.celery_app.celery_app worker --loglevel=info
+docker compose config
+docker compose up --build
+```
+
+`docker compose up --build` exige Docker Desktop com o engine Linux em execução. `docker compose config` valida a configuração sem iniciar os containers. Não há testes automatizados nem configuração de lint, formatter ou type checker neste momento; não alegue cobertura de testes sem adicioná-la e executá-la.
+
+## Configuração
+
+`src/app/core/config.py` aceita estas variáveis:
+
+- `DATABASE_URL` (padrão: `sqlite:///./storage/tabflow.db`)
+- `REDIS_URL` (padrão: `redis://localhost:6379/0`)
+- `STORAGE_ROOT` (padrão: `./storage`)
+- `GOOGLE_CLIENT_SECRETS_FILE` (padrão: `client_secret.json`)
+- `GOOGLE_CREDENTIALS_FILE` (padrão: `./storage/google_credentials.json`)
+- `GOOGLE_REDIRECT_URI` (padrão: `http://localhost:8000/api/auth/google/callback`)
+
+O Compose define `DATABASE_URL`, `REDIS_URL` e `STORAGE_ROOT` para API e worker. O arquivo de segredo OAuth não é fornecido pelo repositório: configure-o externamente e nunca o versione.
+
+## Fluxo funcional
+
+- `POST /api/tracks` recebe `{ "url": "https://youtube..." }`, cria uma `Track` e envia `app.worker.tasks.process_track_pipeline` ao Celery.
+- `GET /api/tracks/{id}` retorna estado, etapa, BPM e URLs geradas.
+- OAuth usa os escopos Google Docs e Drive definidos em `google_workspace.py`.
+- O worker processa, em ordem, download, separação, análise/transcrição e upload.
+- Os estados válidos são `PENDING`, `DOWNLOADING`, `SEPARATING`, `TRANSCRIBING`, `UPLOADING`, `COMPLETED` e `FAILED`.
+
+## Regras para alterações
+
+- Preserve a separação entre API e worker: a API enfileira trabalho; processamento de áudio e chamadas Google não devem rodar no request HTTP.
+- Mantenha Redis como broker/backend Celery e SQLite como engine padrão, a menos que a especificação seja atualizada.
+- Subprocessos devem receber argumentos como lista e permanecer sem `shell=True`. Ao melhorar robustez, adicione timeouts, limites e mensagens de erro úteis.
+- Alterações de schema devem incluir migração Alembic quando a infraestrutura de migrações for criada; `Base.metadata.create_all()` é apenas o mecanismo atual de inicialização.
+- Não use dados mockados, stubs permanentes ou respostas falsas para yt-dlp, Demucs, Basic Pitch, music21, Google Docs ou Drive.
+- Para novas integrações externas, teste falhas, retries e idempotência sem fazer chamadas reais durante testes automatizados.
+- Não exponha tokens, conteúdo de `client_secret.json`, credenciais Google ou stack traces nas respostas HTTP.
+- Normalize e valide URLs antes de persistir; mantenha a restrição unique e trate concorrência na criação de tracks.
+- Preserve os diretórios compartilhados e use caminhos derivados de `STORAGE_ROOT`.
+- Mantenha os containers sem credenciais embutidas na imagem e evite publicar Redis fora do necessário.
+
+## Riscos conhecidos a considerar
+
+- Não existem healthchecks; `depends_on` não garante que Redis esteja pronto.
+- API e worker compartilham um SQLite no volume, sujeito a locks e limitações de concorrência.
+- O retry atual do Celery pode repetir o pipeline inteiro e repetir uploads parciais; mudanças nessa área devem tornar as etapas idempotentes.
+- O OAuth armazena credenciais localmente em um arquivo e o estado OAuth precisa ser persistido e validado para proteção contra CSRF em produção.
+- A função de tabs atual gera uma representação numérica simples de pitches; ela não é ainda uma tablatura completa por cordas, casas e duração.
+- O campo `google_drive_mxl_url` guarda uma única URL embora o pipeline possa gerar mais de um arquivo MusicXML.
+- As dependências estão sem versões fixadas; mudanças de dependência devem ser avaliadas para Python 3.11 e OCI ARM.
+- `storage/`, SQLite, `__pycache__/`, `.env` e arquivos de credenciais devem ser ignorados pelo Git quando a política do repositório for configurada.
+
+## Validação antes de concluir
+
+1. Execute `python -m compileall -q app` após alterações Python.
+2. Execute testes focados quando forem adicionados; não substitua comportamento real por asserts em mocks.
+3. Execute `docker compose config` e, quando o Docker engine estiver disponível, `docker compose up --build`.
+4. Verifique os endpoints e o registro da task Celery sem depender de dados previamente criados.
+5. Relate comandos não executados e dependências externas indisponíveis; não declare a integração operacional sem uma validação correspondente.

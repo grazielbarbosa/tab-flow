@@ -1,0 +1,16 @@
+fastapi
+uvicorn[standard]
+celery
+redis
+sqlalchemy
+alembic
+pydantic-settings
+yt-dlp
+demucs
+librosa
+basic-pitch
+music21
+google-api-python-client
+google-auth-oauthlib
+google-auth-httplib2
+python-multipart

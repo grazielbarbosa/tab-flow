@@ -1,0 +1,31 @@
+services:
+  api:
+    build: .
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: sqlite:////storage/tabflow.db
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_ROOT: /storage
+    volumes:
+      - ./storage:/storage
+    depends_on:
+      - redis
+
+  worker:
+    build: .
+    command: celery -A app.worker.celery_app.celery_app worker --loglevel=info
+    environment:
+      DATABASE_URL: sqlite:////storage/tabflow.db
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_ROOT: /storage
+    volumes:
+      - ./storage:/storage
+    depends_on:
+      - redis
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
