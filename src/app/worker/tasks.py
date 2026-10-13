@@ -24,6 +24,7 @@ def process_track_pipeline(self, track_id: int):
         result = process_audio(track, db)
         upload_results(track, result, db)
         track.status = TrackStatus.COMPLETED
+        track.error_message = None
         db.commit()
     except (RetryableAudioError, HttpError) as exc:
         try:

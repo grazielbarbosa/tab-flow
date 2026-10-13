@@ -22,9 +22,13 @@ class Track(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     youtube_url: Mapped[str] = mapped_column(String, unique=True, index=True)
-    video_id: Mapped[str] = mapped_column(String, nullable=False)
+    video_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
     title: Mapped[str | None] = mapped_column(String, nullable=True)
-    status: Mapped[TrackStatus] = mapped_column(Enum(TrackStatus), default=TrackStatus.PENDING, nullable=False)
+    status: Mapped[TrackStatus] = mapped_column(
+        Enum(TrackStatus),
+        default=TrackStatus.PENDING,
+        nullable=False,
+    )
     bpm: Mapped[float | None] = mapped_column(Float, nullable=True)
     chords_data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     current_attempt: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -32,4 +36,8 @@ class Track(Base):
     google_doc_url: Mapped[str | None] = mapped_column(String, nullable=True)
     google_drive_mxl_url: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )

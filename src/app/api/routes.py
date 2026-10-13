@@ -55,7 +55,7 @@ def create_track(payload: TrackCreate, db: Session = Depends(get_db)):
     if existing:
         return track_response(existing)
 
-    track = Track(youtube_url=canonical_url, video_id=video_id)
+    track = Track(youtube_url=canonical_url, video_id=video_id, status=TrackStatus.PENDING)
     db.add(track)
     try:
         db.commit()

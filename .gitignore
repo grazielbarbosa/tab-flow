@@ -5,6 +5,11 @@ client_secret.json
 src/client_secret.json
 src/storage/*
 !src/storage/.gitkeep
+!src/storage/raw/
+!src/storage/stems/
+!src/storage/midi/
+!src/storage/output/
+!src/storage/**/.gitkeep
 **/__pycache__/
 *.py[cod]
 *.db

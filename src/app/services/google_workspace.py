@@ -33,7 +33,11 @@ def exchange_google_code(code: str, state: str | None = None) -> Credentials:
 
 def get_google_credentials() -> Credentials:
     credentials_path = Path(settings.google_credentials_file)
-    credentials = Credentials.from_authorized_user_file(str(credentials_path), SCOPES) if credentials_path.exists() else None
+    credentials = (
+        Credentials.from_authorized_user_file(str(credentials_path), SCOPES)
+        if credentials_path.exists()
+        else None
+    )
     if credentials and credentials.expired and credentials.refresh_token:
         credentials.refresh(Request())
         credentials_path.write_text(credentials.to_json(), encoding="utf-8")
@@ -58,7 +62,13 @@ def upload_results(track: Track, result: dict, db: Session) -> None:
         body={
             "requests": [
                 {"insertText": {"endOfSegmentLocation": {}, "text": document_text}},
-                {"updateTextStyle": {"range": {"startIndex": 1, "endIndex": 1 + len(document_text)}, "textStyle": {"weightedFontFamily": {"fontFamily": "Courier New"}}, "fields": "weightedFontFamily"}},
+                {
+                    "updateTextStyle": {
+                        "range": {"startIndex": 1, "endIndex": 1 + len(document_text)},
+                        "textStyle": {"weightedFontFamily": {"fontFamily": "Courier New"}},
+                        "fields": "weightedFontFamily",
+                    }
+                },
             ]
         },
     ).execute()
@@ -66,7 +76,15 @@ def upload_results(track: Track, result: dict, db: Session) -> None:
     drive = build("drive", "v3", credentials=credentials)
     drive_urls = []
     for mxl_path in result["mxl"]:
-        uploaded = drive.files().create(body={"name": mxl_path.name}, media_body=MediaFileUpload(str(mxl_path), mimetype="application/vnd.recordare.musicxml"), fields="id,webViewLink").execute()
+        uploaded = (
+            drive.files()
+            .create(
+                body={"name": mxl_path.name},
+                media_body=MediaFileUpload(str(mxl_path), mimetype="application/vnd.recordare.musicxml"),
+                fields="id,webViewLink",
+            )
+            .execute()
+        )
         if uploaded.get("webViewLink"):
             drive_urls.append(uploaded["webViewLink"])
     track.google_doc_url = f"https://docs.google.com/document/d/{document_id}/edit"
