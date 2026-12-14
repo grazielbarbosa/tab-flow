@@ -27,6 +27,8 @@ class Track(Base):
     artist: Mapped[str | None] = mapped_column(String, nullable=True)
     title: Mapped[str | None] = mapped_column(String, nullable=True)
     musical_key: Mapped[str | None] = mapped_column(String, nullable=True)
+    execution_key: Mapped[str | None] = mapped_column(String, nullable=True)
+    capo: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cifra_sections: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     upload_state: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     status: Mapped[TrackStatus] = mapped_column(

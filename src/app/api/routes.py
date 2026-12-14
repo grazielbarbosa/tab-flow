@@ -22,6 +22,7 @@ class TrackCreate(BaseModel):
     cifra_url: str | None = Field(default=None, min_length=1)
     youtube_url: str | None = Field(default=None, min_length=1)
     url: str | None = Field(default=None, min_length=1)
+    execution_key: str | None = Field(default=None, min_length=1, max_length=4)
 
 
 class TrackResponse(BaseModel):
@@ -35,6 +36,8 @@ class TrackResponse(BaseModel):
     artist: str | None = None
     title: str | None = None
     musical_key: str | None = None
+    execution_key: str | None = None
+    capo: int | None = None
     cifra_sections: dict | None = None
 
 
@@ -79,6 +82,7 @@ def create_track(payload: TrackCreate, db: Session = Depends(get_db)):
         youtube_url=canonical_url,
         video_id=video_id,
         cifra_url=cifra_url,
+        execution_key=payload.execution_key,
         status=TrackStatus.PENDING,
     )
     db.add(track)
@@ -130,5 +134,7 @@ def track_response(track: Track) -> TrackResponse:
         artist=track.artist,
         title=track.title,
         musical_key=track.musical_key,
+        execution_key=track.execution_key,
+        capo=track.capo,
         cifra_sections=track.cifra_sections,
     )
