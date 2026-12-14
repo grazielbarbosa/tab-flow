@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.auth import router as auth_router
+from app.api.jobs import router as jobs_router
 from app.api.library import router as library_router
 from app.api.pdf import router as pdf_router
 from app.api.sections import router as sections_router
@@ -31,6 +32,7 @@ app.add_middleware(
     https_only=settings.session_https_only,
 )
 app.include_router(router, prefix="/api")
+app.include_router(jobs_router, prefix="/api", tags=["jobs"])
 app.include_router(library_router, prefix="/api")
 app.include_router(setlists_router, prefix="/api")
 app.include_router(sections_router, prefix="/api")
