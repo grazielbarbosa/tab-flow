@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.auth import router as auth_router
+from app.api.library import router as library_router
 from app.api.routes import router
 from app.core.config import settings
 from app.core.database import engine, ensure_schema
@@ -26,6 +27,7 @@ app.add_middleware(
     https_only=settings.session_https_only,
 )
 app.include_router(router, prefix="/api")
+app.include_router(library_router, prefix="/api")
 app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
 
 STATIC_DIR = Path(__file__).parent / "static"
