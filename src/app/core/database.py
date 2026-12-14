@@ -36,6 +36,9 @@ _ADDED_COLUMNS = {
     "celery_task_id": "VARCHAR",
     "harmony_report": "JSON",
     "quality_report": "JSON",
+    "tabs_text": "TEXT",
+    "cifra_text": "TEXT",
+    "cifra_text_hash": "VARCHAR(64)",
 }
 
 
@@ -48,3 +51,12 @@ def ensure_schema() -> None:
         for name, ddl_type in _ADDED_COLUMNS.items():
             if name not in existing:
                 connection.execute(text(f"ALTER TABLE tracks ADD COLUMN {name} {ddl_type}"))
+        # Unicidade da deduplicação da cifra manual em bancos migrados
+        # (bancos novos já nascem com o índice via create_all). NULLs não
+        # colidem, então músicas por URL não são afetadas.
+        connection.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_tracks_cifra_text_hash "
+                "ON tracks (cifra_text_hash)"
+            )
+        )
