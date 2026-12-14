@@ -127,6 +127,55 @@
       font-weight: 450;
     }
 
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 22px;
+    }
+
+    .tabs button {
+      flex: 1;
+      border-color: var(--border);
+      background: var(--surface);
+      color: var(--muted);
+    }
+
+    .tabs button[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 260px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--text);
+      padding: 12px 14px;
+      font-family: ui-monospace, "Roboto Mono", monospace;
+      font-size: .95rem;
+      line-height: 1.5;
+      resize: vertical;
+      white-space: pre;
+      overflow-x: auto;
+    }
+
+    textarea::placeholder { color: var(--muted); opacity: .78; }
+
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .field-row label { margin-top: 22px; }
+
+    @media (max-width: 560px) {
+      .field-row { grid-template-columns: 1fr; }
+    }
+
     input {
       width: 100%;
       min-height: 50px;
@@ -141,6 +190,7 @@
     input::placeholder { color: var(--muted); opacity: .78; }
 
     input:focus-visible,
+    textarea:focus-visible,
     button:focus-visible,
     a:focus-visible {
       outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
@@ -368,7 +418,7 @@
       <p class="eyebrow">TabFlow</p>
       <h1>Cifra sem repetições, direto no Google Docs.</h1>
       <p class="intro">
-        Informe a cifra, o vídeo ou os dois. O TabFlow organiza as seções,
+        Informe a URL da cifra, cole o texto dela, o vídeo ou combine. O TabFlow organiza as seções,
         transcreve o áudio quando houver YouTube e acompanha o processamento aqui.
       </p>
     </header>
@@ -385,18 +435,63 @@
       </div>
 
       <form id="track-form" novalidate>
-        <label for="cifra-url">
-          URL da cifra
-          <span class="hint">Página da música no Cifra Club.</span>
-        </label>
-        <input
-          id="cifra-url"
-          name="cifra_url"
-          type="url"
-          inputmode="url"
-          autocomplete="url"
-          placeholder="https://www.cifraclub.com.br/artista/musica/"
-        >
+        <div class="tabs" role="group" aria-label="Fonte da cifra">
+          <button id="tab-url" type="button" aria-pressed="true">URL da cifra</button>
+          <button id="tab-manual" type="button" aria-pressed="false">Colar cifra</button>
+        </div>
+
+        <div id="panel-url">
+          <label for="cifra-url">
+            URL da cifra
+            <span class="hint">Página da música no Cifra Club.</span>
+          </label>
+          <input
+            id="cifra-url"
+            name="cifra_url"
+            type="url"
+            inputmode="url"
+            autocomplete="url"
+            placeholder="https://www.cifraclub.com.br/artista/musica/"
+          >
+        </div>
+
+        <div id="panel-manual" hidden>
+          <label for="cifra-text">
+            Texto da cifra
+            <span class="hint">Cole a cifra com acordes sobre a letra. Seções como [Refrão] são reconhecidas; uma linha "Tom: C" no início é aproveitada.</span>
+          </label>
+          <textarea
+            id="cifra-text"
+            name="cifra_text"
+            rows="14"
+            spellcheck="false"
+            placeholder="[Intro]&#10;C        G&#10;Letra da música…"
+          ></textarea>
+
+          <div class="field-row">
+            <div>
+              <label for="artist-input">Artista <span class="hint">Opcional.</span></label>
+              <input id="artist-input" name="artist" type="text" autocomplete="off">
+            </div>
+            <div>
+              <label for="title-input">Música <span class="hint">Opcional.</span></label>
+              <input id="title-input" name="title" type="text" autocomplete="off">
+            </div>
+          </div>
+
+          <label for="musical-key-input">
+            Tom original
+            <span class="hint">Opcional, ex.: C, Eb, F#m. Necessário para transpor.</span>
+          </label>
+          <input
+            id="musical-key-input"
+            name="musical_key"
+            type="text"
+            autocomplete="off"
+            maxlength="4"
+            placeholder="C"
+          >
+        </div>
 
         <label for="youtube-url">
           URL do YouTube
@@ -409,6 +504,19 @@
           inputmode="url"
           autocomplete="url"
           placeholder="https://www.youtube.com/watch?v=..."
+        >
+
+        <label for="execution-key-input">
+          Tom de execução
+          <span class="hint">Opcional, ex.: D. A cifra é transposta e o capotraste sugerido.</span>
+        </label>
+        <input
+          id="execution-key-input"
+          name="execution_key"
+          type="text"
+          autocomplete="off"
+          maxlength="4"
+          placeholder="Deixar no tom original"
         >
 
         <p class="form-error" id="form-error" role="alert"></p>
@@ -480,7 +588,29 @@
 
     const form = document.querySelector("#track-form");
     const cifraInput = document.querySelector("#cifra-url");
+    const cifraTextInput = document.querySelector("#cifra-text");
+    const artistInput = document.querySelector("#artist-input");
+    const titleInput = document.querySelector("#title-input");
+    const musicalKeyInput = document.querySelector("#musical-key-input");
+    const executionKeyInput = document.querySelector("#execution-key-input");
     const youtubeInput = document.querySelector("#youtube-url");
+    const tabUrl = document.querySelector("#tab-url");
+    const tabManual = document.querySelector("#tab-manual");
+    const panelUrl = document.querySelector("#panel-url");
+    const panelManual = document.querySelector("#panel-manual");
+    let cifraMode = "url";
+
+    function setCifraMode(mode) {
+      cifraMode = mode;
+      tabUrl.setAttribute("aria-pressed", String(mode === "url"));
+      tabManual.setAttribute("aria-pressed", String(mode === "manual"));
+      panelUrl.hidden = mode !== "url";
+      panelManual.hidden = mode !== "manual";
+      showFormError("");
+    }
+
+    tabUrl.addEventListener("click", () => setCifraMode("url"));
+    tabManual.addEventListener("click", () => setCifraMode("manual"));
     const submitButton = document.querySelector("#submit-button");
     const formError = document.querySelector("#form-error");
     const authButton = document.querySelector("#google-auth");
@@ -660,11 +790,13 @@
           }
         });
 
-      if (track.cifra_url) {
+      if (track.cifra_url || track.cifra_source === "manual") {
         jobActions.append(reprocess(
           "cifra",
           "Reprocessar cifra",
-          "Baixar e estruturar a cifra de novo? As seções atuais serão substituídas."
+          track.cifra_source === "manual"
+            ? "Estruturar o texto colado de novo? As seções atuais serão substituídas."
+            : "Baixar e estruturar a cifra de novo? As seções atuais serão substituídas."
         ));
       }
       if (track.youtube_url) {
@@ -774,12 +906,17 @@
       event.preventDefault();
       showFormError("");
 
-      const cifraUrl = cifraInput.value.trim();
+      const cifraUrl = cifraMode === "url" ? cifraInput.value.trim() : "";
+      // Não aparar as linhas: os espaços são o alinhamento dos acordes.
+      const cifraText = cifraMode === "manual" ? cifraTextInput.value : "";
       const youtubeUrl = youtubeInput.value.trim();
+      const executionKey = executionKeyInput.value.trim();
 
-      if (!cifraUrl && !youtubeUrl) {
-        showFormError("Informe pelo menos uma URL: a da cifra, a do YouTube ou as duas.");
-        cifraInput.focus();
+      if (!cifraUrl && !cifraText.trim() && !youtubeUrl) {
+        showFormError(cifraMode === "manual"
+          ? "Cole o texto da cifra ou informe a URL do YouTube."
+          : "Informe pelo menos uma URL: a da cifra, a do YouTube ou as duas.");
+        (cifraMode === "manual" ? cifraTextInput : cifraInput).focus();
         return;
       }
 
@@ -790,9 +927,31 @@
         return;
       }
 
+      const keyPattern = /^[A-G](#|b)?m?$/;
+      const musicalKey = musicalKeyInput.value.trim();
+      if (cifraMode === "manual" && musicalKey && !keyPattern.test(musicalKey)) {
+        showFormError("Tom original inválido: use algo como C, Eb ou F#m.");
+        musicalKeyInput.focus();
+        return;
+      }
+      if (executionKey && !keyPattern.test(executionKey)) {
+        showFormError("Tom de execução inválido: use algo como C, Eb ou F#m.");
+        executionKeyInput.focus();
+        return;
+      }
+
       const payload = {};
       if (cifraUrl) payload.cifra_url = cifraUrl;
+      if (cifraText.trim()) {
+        payload.cifra_text = cifraText;
+        const artist = artistInput.value.trim();
+        const title = titleInput.value.trim();
+        if (artist) payload.artist = artist;
+        if (title) payload.title = title;
+        if (musicalKey) payload.musical_key = musicalKey;
+      }
       if (youtubeUrl) payload.youtube_url = youtubeUrl;
+      if (executionKey) payload.execution_key = executionKey;
 
       stopPolling();
       setSubmitting(true);

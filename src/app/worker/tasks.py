@@ -1,4 +1,6 @@
+import re
 from pathlib import Path
+from types import SimpleNamespace
 
 from celery.exceptions import MaxRetriesExceededError
 from googleapiclient.errors import HttpError
@@ -58,11 +60,9 @@ def load_cached_result(track: Track) -> dict:
     sem rodar download/separação/transcrição de novo (from_step=publicacao).
 
     Espelha o layout de ``audio_processor.storage_paths`` sem importar o
-    módulo (que puxa librosa/music21). Limite conhecido: a tablatura e as
-    marcações de solo não são persistidas, então ``tabs`` volta vazio — num
-    Doc já publicado a inserção idempotente (#10) não mexe no conteúdo; num
-    Doc ainda não criado, ele sai sem a seção [Tablatura]. Reprocessar a
-    partir de ``audio`` regenera as tabs.
+    módulo (que puxa librosa/music21). A tablatura vem de
+    ``track.tabs_text`` (persistida no pipeline); as marcações de solo
+    automáticas não são persistidas e não voltam aqui.
     """
     root = Path(settings.storage_root)
     output_dir = root / "output" / (track.video_id or "")
@@ -80,7 +80,7 @@ def load_cached_result(track: Track) -> dict:
         "midi": midi_paths,
         "mxl": mxl_paths,
         "output": output_dir,
-        "tabs": "",
+        "tabs": track.tabs_text or "",
     }
 
 
@@ -128,7 +128,11 @@ def _run_pipeline(self, track_id: int, from_step: str):
         # Cifra: "cifra" refaz (a API limpou as seções); "audio" mantém as
         # seções e só busca se ainda não houver; "publicacao" não busca —
         # publica o que já está persistido.
-        if from_step in ("cifra", "audio") and track.cifra_url and not track.cifra_sections:
+        if (
+            from_step in ("cifra", "audio")
+            and (track.cifra_url or track.cifra_text)
+            and not track.cifra_sections
+        ):
             with stage_timer("cifra"):
                 process_cifra(track, db)
             if _is_cancelled(db, track):
@@ -154,8 +158,8 @@ def _run_pipeline(self, track_id: int, from_step: str):
             stage = "publicacao"
             with stage_timer("publicacao"):
                 upload_results(track, result, db)
-        elif track.cifra_url:
-            # Só cifra: gera o Doc estruturado sem áudio/tabs.
+        elif track.cifra_url or track.cifra_text:
+            # Só cifra (URL ou texto colado): Doc estruturado sem áudio/tabs.
             stage = "publicacao"
             with stage_timer("publicacao"):
                 upload_results(track, {}, db)
@@ -191,12 +195,71 @@ def _run_pipeline(self, track_id: int, from_step: str):
         db.close()
 
 
-def process_cifra(track: Track, db) -> None:
-    """Baixa a cifra, deduplica as seções e persiste no registro."""
-    from app.services.cifra_parser import parse_cifra_body
-    from app.services.cifra_scraper import fetch_cifra
+_TOM_LINE = re.compile(r"^\s*Tom:\s*([A-G](?:#|b)?m?)\s*$")
+_CHORD_TOKEN = re.compile(r"\S+")
 
-    cifra = fetch_cifra(track.cifra_url)
+
+def _manual_cifra(track: Track):
+    """Monta o equivalente ao retorno do scraper a partir do texto colado.
+
+    Sem fetch (#27): corpo é o próprio texto; artista/título/tom vêm dos
+    campos da criação. Uma linha ``Tom: C`` no início (comum ao copiar do
+    Cifra Club) é aproveitada como tom original quando ele não foi
+    informado e sai do corpo. Os acordes são extraídos das linhas de
+    acordes com posição, no mesmo formato do scraper, para diagramas e
+    negrito funcionarem igual.
+    """
+    from app.services.transposition import is_chord_line, parse_chord
+
+    lines = track.cifra_text.split("\n")
+    key = track.musical_key
+    for index, line in enumerate(lines[:5]):
+        match = _TOM_LINE.match(line)
+        if match:
+            key = key or match.group(1)
+            lines[index] = ""
+            break
+    body = "\n".join(lines).strip("\n")
+    chords = []
+    for line_number, line in enumerate(body.split("\n")):
+        if not is_chord_line(line):
+            continue
+        for token in _CHORD_TOKEN.finditer(line):
+            clean = token.group().strip("(),")
+            if parse_chord(clean):
+                start = token.start() + token.group().index(clean)
+                chords.append(
+                    SimpleNamespace(
+                        line=line_number,
+                        start=start,
+                        end=start + len(clean),
+                        chord=clean,
+                    )
+                )
+    return SimpleNamespace(
+        artist=track.artist,
+        title=track.title,
+        key=key,
+        body=body,
+        chords=tuple(chords),
+    )
+
+
+def process_cifra(track: Track, db) -> None:
+    """Estrutura a cifra, deduplica as seções e persiste no registro.
+
+    Fonte: texto colado (``cifra_text``, sem scraping) ou download da
+    ``cifra_url``. Daí em diante é o mesmo caminho — parser, dedup e
+    transposição para o tom de execução.
+    """
+    from app.services.cifra_parser import parse_cifra_body
+
+    if track.cifra_text:
+        cifra = _manual_cifra(track)
+    else:
+        from app.services.cifra_scraper import fetch_cifra
+
+        cifra = fetch_cifra(track.cifra_url)
     parsed = parse_cifra_body(cifra.body)
     # Tom de execução: transpõe as seções e sugere capotraste.
     transposed_sections = None
@@ -216,7 +279,7 @@ def process_cifra(track: Track, db) -> None:
             track.capo = suggestions[0].capo if suggestions else None
     track.artist = track.artist or cifra.artist
     track.title = track.title or cifra.title
-    track.musical_key = cifra.key
+    track.musical_key = cifra.key or track.musical_key
     track.cifra_sections = transposed_sections or _sections_payload(parsed, cifra)
     db.commit()
 
@@ -257,10 +320,8 @@ def regenerate_doc(self, track_id: int):
     ``mark_doc_for_regeneration`` está ligado. Não baixa cifra nem
     reprocessa áudio: ``upload_results(track, {}, db)`` substitui o
     conteúdo do Doc existente (flag ``doc_regeneration_pending``, ver
-    google_workspace) ou cria o Doc se ainda não houver. Limite
-    conhecido: as tabs do pipeline não são persistidas, então o Doc
-    regenerado sai sem a seção [Tablatura] — reprocessar a partir de
-    ``audio`` (#22) regenera as tabs.
+    google_workspace) ou cria o Doc se ainda não houver. A seção
+    [Tablatura] vem de ``track.tabs_text`` (persistida no pipeline).
     """
     with correlation(track_id=track_id, task_id=self.request.id):
         return _run_regenerate_doc(self, track_id)

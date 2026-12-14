@@ -130,8 +130,8 @@ def reprocess_track(
             status_code=409,
             detail="Música em processamento; cancele antes de reprocessar",
         )
-    if from_step == "cifra" and not track.cifra_url:
-        raise HTTPException(status_code=422, detail="Música sem URL de cifra")
+    if from_step == "cifra" and not (track.cifra_url or track.cifra_text):
+        raise HTTPException(status_code=422, detail="Música sem cifra (URL ou texto)")
     if from_step == "audio" and not track.youtube_url:
         raise HTTPException(status_code=422, detail="Música sem URL do YouTube")
     if from_step == "publicacao" and not (track.youtube_url or track.cifra_sections):

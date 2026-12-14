@@ -26,5 +26,6 @@ def track_pdf(track_id: int, db: Session = Depends(get_db)):
         youtube_url=track.youtube_url,
         bpm=track.bpm,
         cifra_sections=track.cifra_sections,
+        tabs=track.tabs_text,
     )
     return Response(content=render_pdf(document), media_type="application/pdf")

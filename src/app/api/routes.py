@@ -1,3 +1,4 @@
+import hashlib
 import re
 from urllib.parse import parse_qs, urlparse, urlunparse
 
@@ -16,13 +17,69 @@ YOUTUBE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
 
 
+# Tom no formato do Cifra Club/transposição: "C", "Eb", "F#m"...
+KEY_PATTERN = re.compile(r"^[A-G](?:#|b)?m?$")
+# Teto generoso p/ uma cifra colada (a maior cifra real tem poucos KB);
+# barra colagem acidental de documento inteiro sem atrapalhar o uso.
+MAX_CIFRA_TEXT_LENGTH = 100_000
+
+
 class TrackCreate(BaseModel):
     # Formato novo: cifra_url e/ou youtube_url. `url` é o formato antigo
     # (só YouTube), mantido para compatibilidade.
+    # Alternativa sem scraping (#27): cifra_text com o texto colado, mais
+    # artist/title/musical_key opcionais. cifra_url e cifra_text são
+    # mutuamente exclusivos.
     cifra_url: str | None = Field(default=None, min_length=1)
+    cifra_text: str | None = Field(default=None, max_length=MAX_CIFRA_TEXT_LENGTH)
     youtube_url: str | None = Field(default=None, min_length=1)
     url: str | None = Field(default=None, min_length=1)
+    artist: str | None = Field(default=None, max_length=200)
+    title: str | None = Field(default=None, max_length=200)
+    musical_key: str | None = Field(default=None, min_length=1, max_length=4)
     execution_key: str | None = Field(default=None, min_length=1, max_length=4)
+
+
+def normalize_cifra_text(text: str) -> str:
+    """Normaliza a cifra colada sem tocar no alinhamento acorde/letra.
+
+    Unifica quebras de linha, remove espaços no fim de cada linha e linhas
+    em branco nas bordas. Espaços no início/meio das linhas são preservados
+    (são o alinhamento dos acordes).
+    """
+    lines = [line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return "\n".join(lines)
+
+
+def cifra_text_hash(text: str, musical_key: str | None, execution_key: str | None) -> str:
+    """Hash de deduplicação da cifra manual.
+
+    Inclui tom original e tom de execução: reenviar o mesmo texto com os
+    mesmos tons devolve a música existente; pedir outro tom de execução
+    cria uma música nova (outra transposição/Doc), como faria com outra
+    URL. Artista/título ficam fora — são metadado de exibição.
+    """
+    payload = "\x00".join([text, musical_key or "", execution_key or ""])
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _clean_optional(value: str | None) -> str | None:
+    cleaned = value.strip() if value else None
+    return cleaned or None
+
+
+def _validate_key(value: str | None, field: str) -> str | None:
+    cleaned = _clean_optional(value)
+    if cleaned and not KEY_PATTERN.fullmatch(cleaned):
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field} deve ser um tom como C, Eb, F#m",
+        )
+    return cleaned
 
 
 class TrackResponse(BaseModel):
@@ -42,6 +99,10 @@ class TrackResponse(BaseModel):
     # Para a tela decidir quais reprocessamentos oferecer (issue #22).
     cifra_url: str | None = None
     youtube_url: str | None = None
+    # "manual" (texto colado), "url" (Cifra Club) ou None (só YouTube).
+    # O texto em si não volta na resposta: pode ter dezenas de KB.
+    cifra_source: str | None = None
+    tabs_text: str | None = None
     harmony_report: dict | None = None
     quality_report: dict | None = None
 
@@ -67,8 +128,27 @@ def canonicalize_url(url: str, video_id: str) -> str:
 @router.post("/tracks", response_model=TrackResponse, status_code=status.HTTP_202_ACCEPTED)
 def create_track(payload: TrackCreate, db: Session = Depends(get_db)):
     youtube_url = payload.youtube_url or payload.url
-    if not youtube_url and not payload.cifra_url:
-        raise HTTPException(status_code=422, detail="Informe cifra_url e/ou youtube_url")
+    cifra_text = normalize_cifra_text(payload.cifra_text) if payload.cifra_text else None
+    if cifra_text is not None and len([l for l in cifra_text.split("\n") if l.strip()]) < 2:
+        raise HTTPException(
+            status_code=422,
+            detail="Cole a cifra completa (acordes e letra, várias linhas)",
+        )
+    if payload.cifra_url and cifra_text:
+        raise HTTPException(
+            status_code=422,
+            detail="Informe a URL da cifra ou o texto colado, não os dois",
+        )
+    if not youtube_url and not payload.cifra_url and not cifra_text:
+        raise HTTPException(
+            status_code=422,
+            detail="Informe cifra_url, o texto da cifra e/ou youtube_url",
+        )
+    musical_key = _validate_key(payload.musical_key, "musical_key")
+    execution_key = _validate_key(payload.execution_key, "execution_key")
+    text_hash = (
+        cifra_text_hash(cifra_text, musical_key, execution_key) if cifra_text else None
+    )
 
     video_id = extract_video_id(youtube_url) if youtube_url else None
     canonical_url = canonicalize_url(youtube_url, video_id) if youtube_url else None
@@ -79,7 +159,7 @@ def create_track(payload: TrackCreate, db: Session = Depends(get_db)):
         except CifraScraperError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    existing = find_existing(db, video_id, cifra_url)
+    existing = find_existing(db, video_id, cifra_url, text_hash)
     if existing:
         return track_response(existing)
 
@@ -87,7 +167,12 @@ def create_track(payload: TrackCreate, db: Session = Depends(get_db)):
         youtube_url=canonical_url,
         video_id=video_id,
         cifra_url=cifra_url,
-        execution_key=payload.execution_key,
+        cifra_text=cifra_text,
+        cifra_text_hash=text_hash,
+        artist=_clean_optional(payload.artist),
+        title=_clean_optional(payload.title),
+        musical_key=musical_key,
+        execution_key=execution_key,
         status=TrackStatus.PENDING,
     )
     db.add(track)
@@ -95,7 +180,7 @@ def create_track(payload: TrackCreate, db: Session = Depends(get_db)):
         db.commit()
     except IntegrityError:
         db.rollback()
-        existing = find_existing(db, video_id, cifra_url)
+        existing = find_existing(db, video_id, cifra_url, text_hash)
         if existing:
             return track_response(existing)
         raise HTTPException(status_code=409, detail="Track already exists") from None
@@ -115,13 +200,22 @@ def create_track(payload: TrackCreate, db: Session = Depends(get_db)):
     return track_response(track)
 
 
-def find_existing(db: Session, video_id: str | None, cifra_url: str | None) -> Track | None:
+def find_existing(
+    db: Session,
+    video_id: str | None,
+    cifra_url: str | None,
+    text_hash: str | None = None,
+) -> Track | None:
     if video_id:
         found = db.query(Track).filter(Track.video_id == video_id).first()
         if found:
             return found
     if cifra_url:
-        return db.query(Track).filter(Track.cifra_url == cifra_url).first()
+        found = db.query(Track).filter(Track.cifra_url == cifra_url).first()
+        if found:
+            return found
+    if text_hash:
+        return db.query(Track).filter(Track.cifra_text_hash == text_hash).first()
     return None
 
 
@@ -150,6 +244,10 @@ def track_response(track: Track) -> TrackResponse:
         cifra_sections=track.cifra_sections,
         cifra_url=track.cifra_url,
         youtube_url=track.youtube_url,
+        cifra_source=(
+            "manual" if track.cifra_text else "url" if track.cifra_url else None
+        ),
+        tabs_text=track.tabs_text,
         harmony_report=track.harmony_report,
         quality_report=track.quality_report,
     )

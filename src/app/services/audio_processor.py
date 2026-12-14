@@ -157,6 +157,10 @@ def process_audio(track: Track, db: Session) -> dict[str, Any]:
     # Análises complementares (#8 solo, #19 harmonia, #24 qualidade):
     # nenhuma derruba o pipeline — falha vira campo vazio/None + log.
     attach_pipeline_analyses(track, result, paths)
+    # Tabs persistidas: PDF/republicação/regeneração reusam sem áudio.
+    # Só sobrescreve com conteúdo — retranscrição vazia não apaga a boa.
+    if result.get("tabs"):
+        track.tabs_text = result["tabs"]
     track.harmony_report = result.get("harmony")
     track.quality_report = result.get("quality")
     db.commit()
