@@ -20,9 +20,10 @@ Regeneração após edição manual das seções (issue #18): quando
 existente é **substituído** (``deleteContentRange`` + inserção do texto
 novo com formatação, no mesmo ``batchUpdate``) em vez de anexado, e a
 flag é limpa. Marcações de solo editadas em
-``cifra_sections["solo_markers"]`` são somadas às detectadas pelo
-pipeline de áudio (``result["solo_markers"]``); em conflito na mesma
-posição da sequência, a manual vence.
+``cifra_sections["solo_markers"]`` são somadas às automáticas — as do
+``result["solo_markers"]`` e as persistidas em ``Track.solo_markers``
+(republicação/regeneração sem reprocessar o áudio); em conflito na
+mesma posição da sequência, a manual vence.
 """
 
 from __future__ import annotations
@@ -138,17 +139,21 @@ def _normalize_markers(markers: Any) -> list[dict[str, Any]]:
 
 
 def _merged_solo_markers(track: "Track", result: dict) -> list[dict[str, Any]]:
-    """Marcações manuais (cifra_sections) + automáticas (result).
+    """Marcações manuais + automáticas (result e persistidas).
 
+    Fontes automáticas: ``result["solo_markers"]`` (pipeline recém-rodado)
+    e ``track.solo_markers`` (persistidas, p/ republicação/regeneração).
     Em conflito na mesma posição da sequência, a manual vence: as
     automáticas daquela posição são descartadas. Duplicatas exatas
-    (mesma posição e rótulo) entram uma vez só.
+    (mesma posição e rótulo) — ex.: a mesma marcação no result e na
+    coluna — entram uma vez só.
     """
     manual = _normalize_markers((track.cifra_sections or {}).get("solo_markers"))
     manual_positions = {marker["insertion_index"] for marker in manual}
     automatic = [
         marker
         for marker in _normalize_markers(result.get("solo_markers"))
+        + _normalize_markers(getattr(track, "solo_markers", None))
         if marker["insertion_index"] not in manual_positions
     ]
     merged: list[dict[str, Any]] = []
