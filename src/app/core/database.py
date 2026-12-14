@@ -37,6 +37,7 @@ _ADDED_COLUMNS = {
     "harmony_report": "JSON",
     "quality_report": "JSON",
     "tabs_text": "TEXT",
+    "solo_markers": "JSON",
     "cifra_text": "TEXT",
     "cifra_text_hash": "VARCHAR(64)",
 }

@@ -61,8 +61,8 @@ def load_cached_result(track: Track) -> dict:
 
     Espelha o layout de ``audio_processor.storage_paths`` sem importar o
     módulo (que puxa librosa/music21). A tablatura vem de
-    ``track.tabs_text`` (persistida no pipeline); as marcações de solo
-    automáticas não são persistidas e não voltam aqui.
+    ``track.tabs_text`` e as marcações automáticas de solo de
+    ``track.solo_markers`` (ambas persistidas no pipeline).
     """
     root = Path(settings.storage_root)
     output_dir = root / "output" / (track.video_id or "")
@@ -81,6 +81,7 @@ def load_cached_result(track: Track) -> dict:
         "mxl": mxl_paths,
         "output": output_dir,
         "tabs": track.tabs_text or "",
+        "solo_markers": getattr(track, "solo_markers", None) or [],
     }
 
 
@@ -321,7 +322,8 @@ def regenerate_doc(self, track_id: int):
     reprocessa áudio: ``upload_results(track, {}, db)`` substitui o
     conteúdo do Doc existente (flag ``doc_regeneration_pending``, ver
     google_workspace) ou cria o Doc se ainda não houver. A seção
-    [Tablatura] vem de ``track.tabs_text`` (persistida no pipeline).
+    [Tablatura] vem de ``track.tabs_text`` e o [Solo] automático de
+    ``track.solo_markers`` (persistidos no pipeline).
     """
     with correlation(track_id=track_id, task_id=self.request.id):
         return _run_regenerate_doc(self, track_id)

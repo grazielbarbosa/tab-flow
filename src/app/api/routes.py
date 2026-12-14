@@ -103,6 +103,8 @@ class TrackResponse(BaseModel):
     # O texto em si não volta na resposta: pode ter dezenas de KB.
     cifra_source: str | None = None
     tabs_text: str | None = None
+    # Marcações automáticas de solo persistidas (#8).
+    solo_markers: list | None = None
     harmony_report: dict | None = None
     quality_report: dict | None = None
 
@@ -248,6 +250,7 @@ def track_response(track: Track) -> TrackResponse:
             "manual" if track.cifra_text else "url" if track.cifra_url else None
         ),
         tabs_text=track.tabs_text,
+        solo_markers=getattr(track, "solo_markers", None),
         harmony_report=track.harmony_report,
         quality_report=track.quality_report,
     )

@@ -161,6 +161,12 @@ def process_audio(track: Track, db: Session) -> dict[str, Any]:
     # Só sobrescreve com conteúdo — retranscrição vazia não apaga a boa.
     if result.get("tabs"):
         track.tabs_text = result["tabs"]
+    # Marcações automáticas de solo persistidas (#8): republicação,
+    # regeneração e PDF reusam sem áudio. Só sobrescreve com conteúdo —
+    # detecção vazia/falha (attach devolve []) não apaga as boas,
+    # mesmo critério das tabs.
+    if result.get("solo_markers"):
+        track.solo_markers = result["solo_markers"]
     track.harmony_report = result.get("harmony")
     track.quality_report = result.get("quality")
     db.commit()
