@@ -252,6 +252,28 @@
 
     .status.completed { background: var(--success-bg); color: var(--success); }
     .status.failed { background: var(--error-bg); color: var(--error); }
+    .status.cancelled { background: var(--surface-muted); color: var(--muted); }
+
+    .job-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 24px;
+    }
+
+    .job-actions:empty { display: none; }
+
+    .job-actions .cancel {
+      border-color: var(--error);
+      background: var(--surface);
+      color: var(--error);
+    }
+
+    .job-actions .cancel:hover:not(:disabled) {
+      border-color: var(--error);
+      background: var(--error-bg);
+      color: var(--error);
+    }
 
     .progress {
       height: 8px;
@@ -431,6 +453,7 @@
 
       <p class="message" id="result-message">Aguardando o início do processamento…</p>
       <div class="result-links" id="result-links"></div>
+      <div class="job-actions" id="job-actions"></div>
     </section>
 
     <footer>Você pode deixar esta página aberta enquanto o processamento acontece.</footer>
@@ -449,8 +472,11 @@
       TRANSCRIBING: { label: "Transcrevendo", message: "Analisando BPM e transcrevendo as notas…", progress: 68 },
       UPLOADING: { label: "Publicando", message: "Criando o Google Doc e enviando os arquivos…", progress: 88 },
       COMPLETED: { label: "Concluído", message: "Processamento concluído.", progress: 100 },
-      FAILED: { label: "Falhou", message: "Não foi possível concluir o processamento.", progress: 100 }
+      FAILED: { label: "Falhou", message: "Não foi possível concluir o processamento.", progress: 100 },
+      CANCELLED: { label: "Cancelado", message: "Processamento cancelado. Você pode reprocessar quando quiser.", progress: 100 }
     };
+
+    const TERMINAL_STATUSES = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
 
     const form = document.querySelector("#track-form");
     const cifraInput = document.querySelector("#cifra-url");
@@ -466,10 +492,12 @@
     const progressBar = document.querySelector("#progress-bar");
     const resultMessage = document.querySelector("#result-message");
     const resultLinks = document.querySelector("#result-links");
+    const jobActions = document.querySelector("#job-actions");
 
     let pollTimer = null;
     let currentTrackId = null;
     let consecutivePollErrors = 0;
+    let jobActionInFlight = false;
 
     function showFormError(message) {
       formError.textContent = message || "";
@@ -571,6 +599,82 @@
       });
     }
 
+    function makeJobButton(label, className, onClick) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = className;
+      button.textContent = label;
+      button.disabled = jobActionInFlight;
+      button.addEventListener("click", onClick);
+      return button;
+    }
+
+    async function postJobAction(path, fallbackMessage) {
+      if (!currentTrackId || jobActionInFlight) return;
+      jobActionInFlight = true;
+      jobActions.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+      try {
+        const response = await fetch(path, {
+          method: "POST",
+          headers: { "Accept": "application/json" }
+        });
+        const data = await readJson(response);
+        if (!response.ok) {
+          throw new Error(detailToMessage(data.detail, fallbackMessage));
+        }
+        // Recarrega o estado real (CANCELLED ou PENDING) e retoma o
+        // polling se a música voltou a processar.
+        await pollTrack(currentTrackId);
+      } catch (error) {
+        resultMessage.classList.add("error");
+        resultMessage.textContent = error instanceof Error ? error.message : fallbackMessage;
+        jobActions.querySelectorAll("button").forEach((button) => { button.disabled = false; });
+      } finally {
+        jobActionInFlight = false;
+      }
+    }
+
+    function renderJobActions(track, status) {
+      jobActions.replaceChildren();
+      if (!track.track_id) return;
+
+      if (!TERMINAL_STATUSES.has(status)) {
+        jobActions.append(makeJobButton("Cancelar processamento", "cancel", () => {
+          if (window.confirm("Cancelar o processamento desta música?")) {
+            postJobAction(
+              `/api/tracks/${encodeURIComponent(track.track_id)}/cancel`,
+              "Não foi possível cancelar o processamento."
+            );
+          }
+        }));
+        return;
+      }
+
+      const reprocess = (fromStep, label, confirmMessage) =>
+        makeJobButton(label, "secondary", () => {
+          if (!confirmMessage || window.confirm(confirmMessage)) {
+            postJobAction(
+              `/api/tracks/${encodeURIComponent(track.track_id)}/reprocess?from_step=${fromStep}`,
+              "Não foi possível reprocessar a música."
+            );
+          }
+        });
+
+      if (track.cifra_url) {
+        jobActions.append(reprocess(
+          "cifra",
+          "Reprocessar cifra",
+          "Baixar e estruturar a cifra de novo? As seções atuais serão substituídas."
+        ));
+      }
+      if (track.youtube_url) {
+        jobActions.append(reprocess("audio", "Reprocessar áudio"));
+      }
+      if (track.youtube_url || sectionCount(track)) {
+        jobActions.append(reprocess("publicacao", "Republicar no Google"));
+      }
+    }
+
     function renderTrack(track) {
       const status = String(track.status || track.step || "PENDING").toUpperCase();
       const info = STATUS_INFO[status] || {
@@ -582,7 +686,7 @@
       result.classList.add("visible");
       trackIdElement.textContent = track.track_id ? `Música #${track.track_id}` : "";
       statusBadge.textContent = info.label;
-      statusBadge.className = `status${status === "COMPLETED" ? " completed" : status === "FAILED" ? " failed" : ""}`;
+      statusBadge.className = `status${status === "COMPLETED" ? " completed" : status === "FAILED" ? " failed" : status === "CANCELLED" ? " cancelled" : ""}`;
       progressBar.style.width = `${info.progress}%`;
 
       setText("#artist", track.artist);
@@ -601,6 +705,8 @@
       resultMessage.classList.toggle("error", status === "FAILED");
       if (status === "FAILED") {
         resultMessage.textContent = track.error_message || info.message;
+      } else if (status === "CANCELLED") {
+        resultMessage.textContent = info.message;
       } else if (status === "COMPLETED") {
         const count = sectionCount(track);
         const sectionsText = count ? ` ${count} ${count === 1 ? "seção única identificada" : "seções únicas identificadas"}.` : "";
@@ -612,6 +718,7 @@
       }
 
       renderLinks(track);
+      renderJobActions(track, status);
       return status;
     }
 
@@ -629,7 +736,7 @@
 
         consecutivePollErrors = 0;
         const status = renderTrack(data);
-        if (status !== "COMPLETED" && status !== "FAILED") {
+        if (!TERMINAL_STATUSES.has(status)) {
           schedulePoll(trackId);
         }
       } catch (error) {
@@ -658,7 +765,7 @@
       url.searchParams.set("track", String(track.track_id));
       window.history.replaceState({}, "", url);
 
-      if (status !== "COMPLETED" && status !== "FAILED") {
+      if (!TERMINAL_STATUSES.has(status)) {
         schedulePoll(track.track_id);
       }
     }
