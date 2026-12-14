@@ -392,6 +392,252 @@
       .doc-link { color: #06251a; }
     }
 
+    .library-section,
+    .setlist-section { margin-top: 24px; }
+
+    .section-heading {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 20px;
+    }
+
+    .section-heading h2 {
+      margin: 0;
+      font-size: clamp(1.45rem, 4vw, 2rem);
+      letter-spacing: -.025em;
+    }
+
+    .section-heading p {
+      margin: 6px 0 0;
+      color: var(--muted);
+    }
+
+    select {
+      width: 100%;
+      min-height: 50px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--text);
+      padding: 12px 14px;
+      font: inherit;
+    }
+
+    select:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
+
+    .library-search {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 190px auto;
+      gap: 12px;
+      align-items: end;
+    }
+
+    .library-search label,
+    .setlist-create label,
+    .setlist-picker label,
+    .setlist-item-controls label { margin-top: 0; }
+
+    .section-message {
+      min-height: 1.5em;
+      margin: 16px 0 0;
+      color: var(--muted);
+    }
+
+    .section-message.error { color: var(--error); font-weight: 650; }
+    .section-message.success { color: var(--success); font-weight: 650; }
+
+    .item-list {
+      display: grid;
+      gap: 12px;
+      margin: 18px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .library-item,
+    .setlist-item {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--surface-muted);
+      padding: 16px;
+    }
+
+    .item-main {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .item-title {
+      margin: 0;
+      font-size: 1.05rem;
+      overflow-wrap: anywhere;
+    }
+
+    .item-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: .92rem;
+    }
+
+    .item-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .item-actions button,
+    .item-actions .button-link,
+    .compact-button {
+      min-height: 42px;
+      padding: 8px 13px;
+    }
+
+    .empty-state {
+      margin: 18px 0 0;
+      border: 1px dashed var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .load-more { margin-top: 16px; width: 100%; }
+
+    .setlist-create {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 190px auto;
+      gap: 12px;
+      align-items: end;
+      padding-bottom: 22px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .setlist-picker {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 12px;
+      align-items: end;
+      margin-top: 22px;
+    }
+
+    .setlist-summary {
+      margin: 16px 0 0;
+      color: var(--muted);
+    }
+
+    .setlist-position {
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-weight: 800;
+    }
+
+    .setlist-item-heading {
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      min-width: 0;
+    }
+
+    .setlist-item-controls {
+      display: grid;
+      grid-template-columns: 150px 120px auto;
+      gap: 12px;
+      align-items: end;
+      margin-top: 16px;
+    }
+
+    .capo-suggestions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      color: var(--muted);
+      font-size: .92rem;
+    }
+
+    .capo-suggestions button {
+      min-height: 36px;
+      padding: 6px 10px;
+      border-color: var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: .9rem;
+    }
+
+    .danger-button {
+      border-color: var(--error);
+      background: var(--surface);
+      color: var(--error);
+    }
+
+    .danger-button:hover:not(:disabled) {
+      border-color: var(--error);
+      background: var(--error-bg);
+      color: var(--error);
+    }
+
+    .setlist-document {
+      display: none;
+      margin-top: 24px;
+      border-top: 1px solid var(--border);
+      padding-top: 22px;
+    }
+
+    .setlist-document.visible { display: block; }
+    .setlist-document h3 { margin: 0; font-size: 1.25rem; overflow-wrap: anywhere; }
+
+    .document-warnings {
+      margin: 16px 0 0;
+      border-radius: 14px;
+      background: var(--warning-bg);
+      color: var(--warning);
+      padding: 14px 16px 14px 34px;
+    }
+
+    .document-text {
+      max-height: 70vh;
+      overflow: auto;
+      margin: 16px 0 0;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--surface-muted);
+      padding: 18px;
+      font-family: ui-monospace, "Roboto Mono", monospace;
+      font-size: .92rem;
+      line-height: 1.55;
+      white-space: pre;
+    }
+
+    @media (max-width: 760px) {
+      .library-search,
+      .setlist-create,
+      .setlist-item-controls { grid-template-columns: 1fr; }
+      .library-search button,
+      .setlist-create button { width: 100%; }
+    }
+
+    @media (max-width: 560px) {
+      .section-heading, .item-main { flex-direction: column; }
+      .setlist-picker { grid-template-columns: 1fr; }
+      .setlist-picker button { width: 100%; }
+      .item-actions > * { flex: 1 1 auto; }
+    }
+
     footer {
       margin-top: 24px;
       color: var(--muted);
@@ -562,6 +808,107 @@
       <p class="message" id="result-message">Aguardando o início do processamento…</p>
       <div class="result-links" id="result-links"></div>
       <div class="job-actions" id="job-actions"></div>
+    </section>
+
+
+    <section class="card library-section" aria-labelledby="library-title">
+      <div class="section-heading">
+        <div>
+          <h2 id="library-title">Biblioteca</h2>
+          <p>Encontre músicas já processadas, abra o documento ou PDF e monte o repertório.</p>
+        </div>
+        <button class="secondary compact-button" id="library-refresh" type="button">Atualizar</button>
+      </div>
+
+      <form class="library-search" id="library-search-form">
+        <div>
+          <label for="library-query">Buscar por artista ou música</label>
+          <input
+            id="library-query"
+            name="q"
+            type="search"
+            autocomplete="off"
+            maxlength="200"
+            placeholder="Ex.: Laura braços"
+          >
+        </div>
+        <div>
+          <label for="library-status">Status</label>
+          <select id="library-status" name="status">
+            <option value="">Todos</option>
+            <option value="PENDING">Na fila</option>
+            <option value="DOWNLOADING">Baixando</option>
+            <option value="SEPARATING">Separando instrumentos</option>
+            <option value="TRANSCRIBING">Transcrevendo</option>
+            <option value="UPLOADING">Publicando</option>
+            <option value="COMPLETED">Concluído</option>
+            <option value="FAILED">Falhou</option>
+            <option value="CANCELLED">Cancelado</option>
+          </select>
+        </div>
+        <button id="library-search-button" type="submit">Buscar</button>
+      </form>
+
+      <p class="section-message" id="library-message" role="status" aria-live="polite">Carregando biblioteca…</p>
+      <ul class="item-list" id="library-list"></ul>
+      <p class="empty-state" id="library-empty" hidden>Nenhuma música encontrada.</p>
+      <button class="secondary load-more" id="library-load-more" type="button" hidden>Carregar mais</button>
+    </section>
+
+    <section class="card setlist-section" aria-labelledby="setlist-title">
+      <div class="section-heading">
+        <div>
+          <h2 id="setlist-title">Setlist do culto</h2>
+          <p>Ordene as músicas, ajuste tom e capotraste e gere o documento do repertório.</p>
+        </div>
+        <button class="secondary compact-button" id="setlist-refresh" type="button">Atualizar</button>
+      </div>
+
+      <form class="setlist-create" id="setlist-create-form">
+        <div>
+          <label for="setlist-name">Nova setlist</label>
+          <input
+            id="setlist-name"
+            name="name"
+            type="text"
+            autocomplete="off"
+            maxlength="200"
+            placeholder="Ex.: Culto de domingo à noite"
+            required
+          >
+        </div>
+        <div>
+          <label for="setlist-date">Data <span class="hint">Opcional.</span></label>
+          <input id="setlist-date" name="event_date" type="date">
+        </div>
+        <button id="setlist-create-button" type="submit">Criar setlist</button>
+      </form>
+
+      <div class="setlist-picker">
+        <div>
+          <label for="setlist-select">Setlist selecionada</label>
+          <select id="setlist-select">
+            <option value="">Nenhuma setlist</option>
+          </select>
+        </div>
+        <button class="secondary" id="setlist-generate" type="button" disabled>Gerar documento do culto</button>
+      </div>
+
+      <p class="setlist-summary" id="setlist-summary"></p>
+      <p class="section-message" id="setlist-message" role="status" aria-live="polite">Carregando setlists…</p>
+      <ol class="item-list" id="setlist-items"></ol>
+      <p class="empty-state" id="setlist-empty" hidden>
+        Nenhuma música nesta setlist. Use “Adicionar à setlist” na biblioteca.
+      </p>
+
+      <div class="setlist-document" id="setlist-document" aria-live="polite">
+        <h3 id="setlist-document-title">Documento do culto</h3>
+        <ul class="document-warnings" id="setlist-document-warnings" hidden></ul>
+        <pre class="document-text" id="setlist-document-text" tabindex="0"></pre>
+        <div class="item-actions">
+          <button class="secondary" id="setlist-copy-document" type="button">Copiar documento</button>
+        </div>
+      </div>
     </section>
 
     <footer>Você pode deixar esta página aberta enquanto o processamento acontece.</footer>
@@ -868,6 +1215,7 @@
 
         consecutivePollErrors = 0;
         const status = renderTrack(data);
+        refreshLibraryAfterTerminal(data, status);
         if (!TERMINAL_STATUSES.has(status)) {
           schedulePoll(trackId);
         }
@@ -891,6 +1239,7 @@
       currentTrackId = track.track_id;
       consecutivePollErrors = 0;
       const status = renderTrack(track);
+      loadLibrary({ quiet: true });
       result.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
       const url = new URL(window.location.href);
@@ -995,6 +1344,752 @@
         authButton.textContent = "Autorizar o Google";
       }
     });
+
+
+    const librarySearchForm = document.querySelector("#library-search-form");
+    const libraryQueryInput = document.querySelector("#library-query");
+    const libraryStatusSelect = document.querySelector("#library-status");
+    const librarySearchButton = document.querySelector("#library-search-button");
+    const libraryRefreshButton = document.querySelector("#library-refresh");
+    const libraryMessage = document.querySelector("#library-message");
+    const libraryList = document.querySelector("#library-list");
+    const libraryEmpty = document.querySelector("#library-empty");
+    const libraryLoadMoreButton = document.querySelector("#library-load-more");
+
+    const setlistCreateForm = document.querySelector("#setlist-create-form");
+    const setlistNameInput = document.querySelector("#setlist-name");
+    const setlistDateInput = document.querySelector("#setlist-date");
+    const setlistCreateButton = document.querySelector("#setlist-create-button");
+    const setlistSelect = document.querySelector("#setlist-select");
+    const setlistRefreshButton = document.querySelector("#setlist-refresh");
+    const setlistGenerateButton = document.querySelector("#setlist-generate");
+    const setlistSummary = document.querySelector("#setlist-summary");
+    const setlistMessage = document.querySelector("#setlist-message");
+    const setlistItemsElement = document.querySelector("#setlist-items");
+    const setlistEmpty = document.querySelector("#setlist-empty");
+    const setlistDocumentElement = document.querySelector("#setlist-document");
+    const setlistDocumentTitle = document.querySelector("#setlist-document-title");
+    const setlistDocumentWarnings = document.querySelector("#setlist-document-warnings");
+    const setlistDocumentText = document.querySelector("#setlist-document-text");
+    const setlistCopyDocumentButton = document.querySelector("#setlist-copy-document");
+
+    const LIBRARY_PAGE_SIZE = 20;
+    const SELECTED_SETLIST_STORAGE_KEY = "tabflow.selectedSetlistId";
+    let libraryItems = [];
+    let libraryTotal = 0;
+    let libraryHasNext = false;
+    let libraryLoading = false;
+    let libraryRequestSequence = 0;
+    let lastLibraryTerminalRefresh = "";
+    let setlists = [];
+    let selectedSetlistId = null;
+    let currentSetlist = null;
+    let setlistBusy = false;
+
+    function setSectionMessage(element, message, kind = "") {
+      element.textContent = message || "";
+      element.className = `section-message${kind ? ` ${kind}` : ""}`;
+    }
+
+    async function apiRequest(path, options = {}, fallbackMessage = "Não foi possível concluir a operação.") {
+      const headers = { "Accept": "application/json", ...(options.headers || {}) };
+      if (options.body !== undefined) headers["Content-Type"] = "application/json";
+      const response = await fetch(path, { ...options, headers });
+      const data = await readJson(response);
+      if (!response.ok) {
+        throw new Error(detailToMessage(data.detail, fallbackMessage));
+      }
+      return data;
+    }
+
+    function safeHttpUrl(value) {
+      if (typeof value !== "string" || !value.trim()) return "";
+      try {
+        const parsed = new URL(value);
+        return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : "";
+      } catch (_) {
+        return "";
+      }
+    }
+
+    function trackDisplayName(item) {
+      if (item.artist && item.title) return `${item.artist} — ${item.title}`;
+      return item.title || item.artist || `Música #${item.track_id}`;
+    }
+
+    function statusLabel(status) {
+      const normalized = String(status || "").toUpperCase();
+      return (STATUS_INFO[normalized] && STATUS_INFO[normalized].label) || normalized || "Sem status";
+    }
+
+    function statusClass(status) {
+      const normalized = String(status || "").toUpperCase();
+      if (normalized === "COMPLETED") return "status completed";
+      if (normalized === "FAILED") return "status failed";
+      if (normalized === "CANCELLED") return "status cancelled";
+      return "status";
+    }
+
+    function makeTextElement(tagName, className, text) {
+      const element = document.createElement(tagName);
+      if (className) element.className = className;
+      element.textContent = text;
+      return element;
+    }
+
+    function makeActionButton(label, className, onClick, disabled = false) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = className;
+      button.textContent = label;
+      button.disabled = disabled;
+      button.addEventListener("click", onClick);
+      return button;
+    }
+
+    function renderLibrary() {
+      libraryList.replaceChildren();
+      libraryEmpty.hidden = libraryItems.length > 0;
+      libraryLoadMoreButton.hidden = !libraryHasNext;
+      libraryLoadMoreButton.disabled = libraryLoading;
+
+      libraryItems.forEach((item) => {
+        const entry = document.createElement("li");
+        entry.className = "library-item";
+
+        const main = document.createElement("div");
+        main.className = "item-main";
+        const heading = document.createElement("div");
+        heading.append(makeTextElement("h3", "item-title", trackDisplayName(item)));
+
+        const meta = document.createElement("p");
+        meta.className = "item-meta";
+        if (item.artist && item.title) meta.append(makeTextElement("span", "", item.artist));
+        meta.append(makeTextElement("span", "", `Tom: ${item.musical_key || "—"}`));
+        if (typeof item.bpm === "number") {
+          meta.append(makeTextElement("span", "", `BPM: ${Math.round(item.bpm)}`));
+        }
+        meta.append(makeTextElement("span", "", `Música #${item.track_id}`));
+        heading.append(meta);
+        main.append(heading);
+        main.append(makeTextElement("span", statusClass(item.status), statusLabel(item.status)));
+        entry.append(main);
+
+        const actions = document.createElement("div");
+        actions.className = "item-actions";
+
+        const docUrl = safeHttpUrl(item.google_doc_url);
+        if (docUrl) {
+          const docLink = document.createElement("a");
+          docLink.className = "button-link doc-link";
+          docLink.href = docUrl;
+          docLink.target = "_blank";
+          docLink.rel = "noopener noreferrer";
+          docLink.textContent = "Abrir Doc";
+          actions.append(docLink);
+        }
+
+        if (String(item.status || "").toUpperCase() === "COMPLETED") {
+          const pdfLink = document.createElement("a");
+          pdfLink.className = "button-link secondary";
+          pdfLink.href = `/api/tracks/${encodeURIComponent(item.track_id)}/pdf`;
+          pdfLink.target = "_blank";
+          pdfLink.rel = "noopener noreferrer";
+          pdfLink.textContent = "Abrir PDF";
+          actions.append(pdfLink);
+        }
+
+        const addButton = makeActionButton(
+          selectedSetlistId ? "Adicionar à setlist" : "Selecione uma setlist",
+          "",
+          () => addTrackToSetlist(item),
+          !selectedSetlistId || setlistBusy
+        );
+        actions.append(addButton);
+        entry.append(actions);
+        libraryList.append(entry);
+      });
+    }
+
+    async function loadLibrary({ append = false, quiet = false } = {}) {
+      const requestSequence = ++libraryRequestSequence;
+      const offset = append ? libraryItems.length : 0;
+      const params = new URLSearchParams({
+        limit: String(LIBRARY_PAGE_SIZE),
+        offset: String(offset)
+      });
+      const query = libraryQueryInput.value.trim();
+      const status = libraryStatusSelect.value;
+      if (query) params.set("q", query);
+      if (status) params.set("status", status);
+
+      libraryLoading = true;
+      librarySearchButton.disabled = true;
+      libraryRefreshButton.disabled = true;
+      libraryLoadMoreButton.disabled = true;
+      if (!quiet) {
+        setSectionMessage(libraryMessage, append ? "Carregando mais músicas…" : "Buscando músicas…");
+      }
+
+      try {
+        const data = await apiRequest(
+          `/api/library?${params.toString()}`,
+          {},
+          "Não foi possível carregar a biblioteca."
+        );
+        if (requestSequence !== libraryRequestSequence) return;
+        const received = Array.isArray(data.items) ? data.items : [];
+        libraryItems = append ? [...libraryItems, ...received] : received;
+        libraryTotal = typeof data.total === "number" ? data.total : libraryItems.length;
+        libraryHasNext = Boolean(data.has_next);
+        renderLibrary();
+        setSectionMessage(
+          libraryMessage,
+          libraryTotal === 1
+            ? "1 música encontrada."
+            : `${libraryTotal} músicas encontradas.`
+        );
+      } catch (error) {
+        if (requestSequence !== libraryRequestSequence) return;
+        if (!append) {
+          libraryItems = [];
+          libraryTotal = 0;
+          libraryHasNext = false;
+          renderLibrary();
+        }
+        setSectionMessage(
+          libraryMessage,
+          error instanceof Error ? error.message : "Não foi possível carregar a biblioteca.",
+          "error"
+        );
+      } finally {
+        if (requestSequence === libraryRequestSequence) {
+          libraryLoading = false;
+          librarySearchButton.disabled = false;
+          libraryRefreshButton.disabled = false;
+          libraryLoadMoreButton.disabled = false;
+          renderLibrary();
+        }
+      }
+    }
+
+    function refreshLibraryAfterTerminal(track, status) {
+      if (!TERMINAL_STATUSES.has(status) || !track.track_id) return;
+      const key = `${track.track_id}:${status}`;
+      if (key === lastLibraryTerminalRefresh) return;
+      lastLibraryTerminalRefresh = key;
+      loadLibrary({ quiet: true });
+    }
+
+    function formatEventDate(value) {
+      if (typeof value !== "string") return "";
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+      if (!match) return value;
+      return `${match[3]}/${match[2]}/${match[1]}`;
+    }
+
+    function setlistOptionLabel(setlist) {
+      const date = formatEventDate(setlist.event_date);
+      const count = typeof setlist.item_count === "number" ? setlist.item_count : 0;
+      const countText = count === 1 ? "1 música" : `${count} músicas`;
+      return [setlist.name || `Setlist #${setlist.id}`, date, countText].filter(Boolean).join(" · ");
+    }
+
+    function renderSetlistOptions() {
+      setlistSelect.replaceChildren();
+      if (!setlists.length) {
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "Nenhuma setlist criada";
+        setlistSelect.append(option);
+      } else {
+        setlists.forEach((setlist) => {
+          const option = document.createElement("option");
+          option.value = String(setlist.id);
+          option.textContent = setlistOptionLabel(setlist);
+          setlistSelect.append(option);
+        });
+      }
+      setlistSelect.value = selectedSetlistId ? String(selectedSetlistId) : "";
+      setlistSelect.disabled = setlistBusy || !setlists.length;
+    }
+
+    function updateSetlistSummaryInList(detail) {
+      const index = setlists.findIndex((setlist) => setlist.id === detail.id);
+      const summary = {
+        id: detail.id,
+        name: detail.name,
+        event_date: detail.event_date,
+        item_count: Array.isArray(detail.items) ? detail.items.length : detail.item_count || 0
+      };
+      if (index >= 0) setlists[index] = { ...setlists[index], ...summary };
+      else setlists.unshift(summary);
+      renderSetlistOptions();
+    }
+
+    function renderCurrentSetlist() {
+      renderSetlistOptions();
+      setlistItemsElement.replaceChildren();
+      setlistGenerateButton.disabled = setlistBusy || !currentSetlist || !currentSetlist.items.length;
+      setlistRefreshButton.disabled = setlistBusy;
+      setlistCreateButton.disabled = setlistBusy;
+
+      if (!currentSetlist) {
+        setlistSummary.textContent = setlists.length
+          ? "Selecione uma setlist para ver e ordenar as músicas."
+          : "Crie a primeira setlist para começar a montar o culto.";
+        setlistEmpty.hidden = true;
+        return;
+      }
+
+      const date = formatEventDate(currentSetlist.event_date);
+      const count = currentSetlist.items.length;
+      setlistSummary.textContent = [
+        currentSetlist.name,
+        date ? `Data: ${date}` : "",
+        count === 1 ? "1 música" : `${count} músicas`
+      ].filter(Boolean).join(" · ");
+      setlistEmpty.hidden = count > 0;
+
+      currentSetlist.items.forEach((item, index) => {
+        const entry = document.createElement("li");
+        entry.className = "setlist-item";
+
+        const heading = document.createElement("div");
+        heading.className = "setlist-item-heading";
+        heading.append(makeTextElement("span", "setlist-position", String(index + 1)));
+        const headingText = document.createElement("div");
+        headingText.append(makeTextElement("h3", "item-title", trackDisplayName(item)));
+        const meta = document.createElement("p");
+        meta.className = "item-meta";
+        meta.append(makeTextElement("span", "", `Tom original: ${item.musical_key || "—"}`));
+        meta.append(makeTextElement("span", "", `Música #${item.track_id}`));
+        headingText.append(meta);
+        heading.append(headingText);
+        entry.append(heading);
+
+        const controls = document.createElement("div");
+        controls.className = "setlist-item-controls";
+
+        const keyField = document.createElement("div");
+        const keyLabel = document.createElement("label");
+        const keyInputId = `setlist-item-key-${item.id}`;
+        keyLabel.htmlFor = keyInputId;
+        keyLabel.textContent = "Tom de execução";
+        const keyInput = document.createElement("input");
+        keyInput.id = keyInputId;
+        keyInput.type = "text";
+        keyInput.maxLength = 4;
+        keyInput.autocomplete = "off";
+        keyInput.placeholder = item.musical_key || "Ex.: D";
+        keyInput.value = item.execution_key || "";
+        keyInput.disabled = setlistBusy;
+        keyField.append(keyLabel, keyInput);
+
+        const capoField = document.createElement("div");
+        const capoLabel = document.createElement("label");
+        const capoInputId = `setlist-item-capo-${item.id}`;
+        capoLabel.htmlFor = capoInputId;
+        capoLabel.textContent = "Capotraste";
+        const capoInput = document.createElement("input");
+        capoInput.id = capoInputId;
+        capoInput.type = "number";
+        capoInput.min = "0";
+        capoInput.max = "12";
+        capoInput.step = "1";
+        capoInput.inputMode = "numeric";
+        capoInput.placeholder = "Sem capo";
+        capoInput.value = item.capo === null || item.capo === undefined ? "" : String(item.capo);
+        capoInput.disabled = setlistBusy;
+        capoField.append(capoLabel, capoInput);
+
+        const saveButton = makeActionButton(
+          "Salvar tom/capo",
+          "secondary",
+          () => saveSetlistItem(item, keyInput, capoInput),
+          setlistBusy
+        );
+        controls.append(keyField, capoField, saveButton);
+        entry.append(controls);
+
+        if (Array.isArray(item.capo_suggestions) && item.capo_suggestions.length) {
+          const suggestions = document.createElement("div");
+          suggestions.className = "capo-suggestions";
+          suggestions.append(makeTextElement("span", "", "Sugestões:"));
+          item.capo_suggestions.forEach((suggestion) => {
+            if (typeof suggestion.capo !== "number") return;
+            const label = suggestion.shape_key
+              ? `Capo ${suggestion.capo} · formas em ${suggestion.shape_key}`
+              : `Capo ${suggestion.capo}`;
+            suggestions.append(makeActionButton(label, "", () => {
+              capoInput.value = String(suggestion.capo);
+              saveButton.focus();
+            }, setlistBusy));
+          });
+          entry.append(suggestions);
+        }
+
+        const actions = document.createElement("div");
+        actions.className = "item-actions";
+        actions.append(makeActionButton("Subir", "secondary", () => moveSetlistItem(index, -1), setlistBusy || index === 0));
+        actions.append(makeActionButton(
+          "Descer",
+          "secondary",
+          () => moveSetlistItem(index, 1),
+          setlistBusy || index === currentSetlist.items.length - 1
+        ));
+        actions.append(makeActionButton("Remover", "danger-button", () => removeSetlistItem(item), setlistBusy));
+        entry.append(actions);
+        setlistItemsElement.append(entry);
+      });
+    }
+
+    function setSetlistBusy(isBusy) {
+      setlistBusy = isBusy;
+      renderCurrentSetlist();
+      renderLibrary();
+    }
+
+    function rememberSelectedSetlist() {
+      try {
+        if (selectedSetlistId) {
+          window.localStorage.setItem(SELECTED_SETLIST_STORAGE_KEY, String(selectedSetlistId));
+        } else {
+          window.localStorage.removeItem(SELECTED_SETLIST_STORAGE_KEY);
+        }
+      } catch (_) {
+        // A seleção continua valendo nesta página mesmo sem armazenamento.
+      }
+    }
+
+    function hideSetlistDocument() {
+      setlistDocumentElement.classList.remove("visible");
+      setlistDocumentTitle.textContent = "Documento do culto";
+      setlistDocumentWarnings.replaceChildren();
+      setlistDocumentWarnings.hidden = true;
+      setlistDocumentText.textContent = "";
+    }
+
+    async function loadSetlistDetail(setlistId, { quiet = false } = {}) {
+      if (!setlistId) {
+        currentSetlist = null;
+        renderCurrentSetlist();
+        renderLibrary();
+        return;
+      }
+      if (!quiet) setSectionMessage(setlistMessage, "Carregando setlist…");
+      const detail = await apiRequest(
+        `/api/setlists/${encodeURIComponent(setlistId)}`,
+        {},
+        "Não foi possível carregar a setlist."
+      );
+      currentSetlist = {
+        ...detail,
+        items: Array.isArray(detail.items)
+          ? [...detail.items].sort((a, b) => a.position - b.position || a.id - b.id)
+          : []
+      };
+      selectedSetlistId = detail.id;
+      rememberSelectedSetlist();
+      updateSetlistSummaryInList(currentSetlist);
+      renderCurrentSetlist();
+      renderLibrary();
+      if (!quiet) setSectionMessage(setlistMessage, "");
+    }
+
+    async function loadSetlists({ preferredId = null, quiet = false } = {}) {
+      if (!quiet) setSectionMessage(setlistMessage, "Carregando setlists…");
+      try {
+        const data = await apiRequest("/api/setlists", {}, "Não foi possível carregar as setlists.");
+        setlists = Array.isArray(data) ? data : [];
+
+        let storedId = null;
+        try {
+          const stored = window.localStorage.getItem(SELECTED_SETLIST_STORAGE_KEY);
+          storedId = stored && /^\d+$/.test(stored) ? Number(stored) : null;
+        } catch (_) {
+          storedId = null;
+        }
+        const candidate = preferredId || selectedSetlistId || storedId;
+        selectedSetlistId = setlists.some((setlist) => setlist.id === candidate)
+          ? candidate
+          : (setlists[0] ? setlists[0].id : null);
+        rememberSelectedSetlist();
+        renderSetlistOptions();
+
+        if (selectedSetlistId) {
+          await loadSetlistDetail(selectedSetlistId, { quiet: true });
+        } else {
+          currentSetlist = null;
+          renderCurrentSetlist();
+          renderLibrary();
+        }
+        if (!quiet) setSectionMessage(setlistMessage, "");
+      } catch (error) {
+        setSectionMessage(
+          setlistMessage,
+          error instanceof Error ? error.message : "Não foi possível carregar as setlists.",
+          "error"
+        );
+        renderCurrentSetlist();
+        renderLibrary();
+      }
+    }
+
+    async function applySetlistDetail(detail, successMessage) {
+      currentSetlist = {
+        ...detail,
+        items: Array.isArray(detail.items)
+          ? [...detail.items].sort((a, b) => a.position - b.position || a.id - b.id)
+          : []
+      };
+      selectedSetlistId = detail.id;
+      rememberSelectedSetlist();
+      updateSetlistSummaryInList(currentSetlist);
+      hideSetlistDocument();
+      renderCurrentSetlist();
+      renderLibrary();
+      if (successMessage) setSectionMessage(setlistMessage, successMessage, "success");
+    }
+
+    async function addTrackToSetlist(item) {
+      if (!selectedSetlistId || setlistBusy) {
+        setSectionMessage(libraryMessage, "Crie ou selecione uma setlist antes de adicionar a música.", "error");
+        return;
+      }
+      setSetlistBusy(true);
+      setSectionMessage(libraryMessage, `Adicionando ${trackDisplayName(item)}…`);
+      try {
+        const detail = await apiRequest(
+          `/api/setlists/${encodeURIComponent(selectedSetlistId)}/items`,
+          { method: "POST", body: JSON.stringify({ track_id: item.track_id }) },
+          "Não foi possível adicionar a música à setlist."
+        );
+        await applySetlistDetail(detail, `${trackDisplayName(item)} entrou na setlist.`);
+        setSectionMessage(libraryMessage, `${trackDisplayName(item)} adicionada à setlist.`, "success");
+      } catch (error) {
+        setSectionMessage(
+          libraryMessage,
+          error instanceof Error ? error.message : "Não foi possível adicionar a música à setlist.",
+          "error"
+        );
+      } finally {
+        setSetlistBusy(false);
+      }
+    }
+
+    async function saveSetlistItem(item, keyInput, capoInput) {
+      if (!currentSetlist || setlistBusy) return;
+      const executionKey = keyInput.value.trim();
+      const capoText = capoInput.value.trim();
+      if (executionKey && !/^[A-G](#|b)?m?$/.test(executionKey)) {
+        setSectionMessage(setlistMessage, "Tom de execução inválido: use algo como C, Eb ou F#m.", "error");
+        keyInput.focus();
+        return;
+      }
+      const capo = capoText === "" ? null : Number(capoText);
+      if (capo !== null && (!Number.isInteger(capo) || capo < 0 || capo > 12)) {
+        setSectionMessage(setlistMessage, "Capotraste inválido: informe um número de 0 a 12 ou deixe em branco.", "error");
+        capoInput.focus();
+        return;
+      }
+
+      setSetlistBusy(true);
+      try {
+        const detail = await apiRequest(
+          `/api/setlists/${encodeURIComponent(currentSetlist.id)}/items/${encodeURIComponent(item.id)}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ execution_key: executionKey || null, capo })
+          },
+          "Não foi possível salvar tom e capotraste."
+        );
+        await applySetlistDetail(detail, `Tom e capotraste de ${trackDisplayName(item)} salvos.`);
+      } catch (error) {
+        setSectionMessage(
+          setlistMessage,
+          error instanceof Error ? error.message : "Não foi possível salvar tom e capotraste.",
+          "error"
+        );
+      } finally {
+        setSetlistBusy(false);
+      }
+    }
+
+    async function moveSetlistItem(index, direction) {
+      if (!currentSetlist || setlistBusy) return;
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= currentSetlist.items.length) return;
+      const itemIds = currentSetlist.items.map((item) => item.id);
+      [itemIds[index], itemIds[targetIndex]] = [itemIds[targetIndex], itemIds[index]];
+
+      setSetlistBusy(true);
+      try {
+        const detail = await apiRequest(
+          `/api/setlists/${encodeURIComponent(currentSetlist.id)}/items/order`,
+          { method: "PUT", body: JSON.stringify({ item_ids: itemIds }) },
+          "Não foi possível reordenar a setlist."
+        );
+        await applySetlistDetail(detail, "Ordem da setlist atualizada.");
+      } catch (error) {
+        setSectionMessage(
+          setlistMessage,
+          error instanceof Error ? error.message : "Não foi possível reordenar a setlist.",
+          "error"
+        );
+      } finally {
+        setSetlistBusy(false);
+      }
+    }
+
+    async function removeSetlistItem(item) {
+      if (!currentSetlist || setlistBusy) return;
+      if (!window.confirm(`Remover ${trackDisplayName(item)} desta setlist?`)) return;
+      setSetlistBusy(true);
+      try {
+        const detail = await apiRequest(
+          `/api/setlists/${encodeURIComponent(currentSetlist.id)}/items/${encodeURIComponent(item.id)}`,
+          { method: "DELETE" },
+          "Não foi possível remover a música da setlist."
+        );
+        await applySetlistDetail(detail, `${trackDisplayName(item)} removida da setlist.`);
+      } catch (error) {
+        setSectionMessage(
+          setlistMessage,
+          error instanceof Error ? error.message : "Não foi possível remover a música da setlist.",
+          "error"
+        );
+      } finally {
+        setSetlistBusy(false);
+      }
+    }
+
+    librarySearchForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      loadLibrary();
+    });
+    libraryRefreshButton.addEventListener("click", () => loadLibrary());
+    libraryLoadMoreButton.addEventListener("click", () => loadLibrary({ append: true }));
+
+    setlistCreateForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (setlistBusy) return;
+      const name = setlistNameInput.value.trim();
+      if (!name) {
+        setSectionMessage(setlistMessage, "Informe um nome para a setlist.", "error");
+        setlistNameInput.focus();
+        return;
+      }
+      const payload = { name };
+      if (setlistDateInput.value) payload.event_date = setlistDateInput.value;
+
+      setSetlistBusy(true);
+      try {
+        const detail = await apiRequest(
+          "/api/setlists",
+          { method: "POST", body: JSON.stringify(payload) },
+          "Não foi possível criar a setlist."
+        );
+        setlistNameInput.value = "";
+        setlistDateInput.value = "";
+        await applySetlistDetail(detail, `Setlist “${detail.name}” criada.`);
+      } catch (error) {
+        setSectionMessage(
+          setlistMessage,
+          error instanceof Error ? error.message : "Não foi possível criar a setlist.",
+          "error"
+        );
+      } finally {
+        setSetlistBusy(false);
+      }
+    });
+
+    setlistSelect.addEventListener("change", async () => {
+      const setlistId = Number(setlistSelect.value);
+      if (!setlistId || setlistBusy) return;
+      selectedSetlistId = setlistId;
+      rememberSelectedSetlist();
+      hideSetlistDocument();
+      setSetlistBusy(true);
+      try {
+        await loadSetlistDetail(setlistId);
+      } catch (error) {
+        setSectionMessage(
+          setlistMessage,
+          error instanceof Error ? error.message : "Não foi possível carregar a setlist.",
+          "error"
+        );
+      } finally {
+        setSetlistBusy(false);
+      }
+    });
+
+    setlistRefreshButton.addEventListener("click", async () => {
+      if (setlistBusy) return;
+      setSetlistBusy(true);
+      try {
+        await loadSetlists({ preferredId: selectedSetlistId });
+      } finally {
+        setSetlistBusy(false);
+      }
+    });
+
+    setlistGenerateButton.addEventListener("click", async () => {
+      if (!currentSetlist || !currentSetlist.items.length || setlistBusy) return;
+      setSetlistBusy(true);
+      setSectionMessage(setlistMessage, "Gerando o documento do culto…");
+      try {
+        const documentData = await apiRequest(
+          `/api/setlists/${encodeURIComponent(currentSetlist.id)}/document`,
+          { method: "POST" },
+          "Não foi possível gerar o documento do culto."
+        );
+        setlistDocumentTitle.textContent = documentData.title || "Documento do culto";
+        setlistDocumentText.textContent = documentData.text || "";
+        setlistDocumentWarnings.replaceChildren();
+        const warnings = Array.isArray(documentData.warnings) ? documentData.warnings : [];
+        warnings.forEach((warning) => {
+          setlistDocumentWarnings.append(makeTextElement("li", "", String(warning)));
+        });
+        setlistDocumentWarnings.hidden = warnings.length === 0;
+        setlistDocumentElement.classList.add("visible");
+        setSectionMessage(
+          setlistMessage,
+          warnings.length
+            ? "Documento gerado com avisos. Confira abaixo."
+            : "Documento do culto gerado.",
+          warnings.length ? "" : "success"
+        );
+        setlistDocumentElement.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      } catch (error) {
+        setSectionMessage(
+          setlistMessage,
+          error instanceof Error ? error.message : "Não foi possível gerar o documento do culto.",
+          "error"
+        );
+      } finally {
+        setSetlistBusy(false);
+      }
+    });
+
+    setlistCopyDocumentButton.addEventListener("click", async () => {
+      const text = setlistDocumentText.textContent;
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        setSectionMessage(setlistMessage, "Documento copiado.", "success");
+      } catch (_) {
+        const selection = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(setlistDocumentText);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        setSectionMessage(setlistMessage, "Selecionei o documento; copie com Ctrl+C.", "");
+      }
+    });
+
+    loadLibrary();
+    loadSetlists();
 
     const initialTrackId = new URLSearchParams(window.location.search).get("track");
     if (initialTrackId && /^\d+$/.test(initialTrackId)) {
