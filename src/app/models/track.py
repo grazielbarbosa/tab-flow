@@ -47,6 +47,11 @@ class Track(Base):
     tabs_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     harmony_report: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     quality_report: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Marcações automáticas de solo (#8) detectadas pelo stem vocal:
+    # persistidas para republicação/regeneração/PDF manterem o [Solo]
+    # sem reprocessar o áudio. As manuais vivem em
+    # cifra_sections["solo_markers"] e vencem em conflito de posição.
+    solo_markers: Mapped[list | None] = mapped_column(JSON, nullable=True)
     status: Mapped[TrackStatus] = mapped_column(
         Enum(TrackStatus),
         default=TrackStatus.PENDING,
