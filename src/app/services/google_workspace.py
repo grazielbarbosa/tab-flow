@@ -28,7 +28,11 @@ posição da sequência, a manual vence.
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -43,11 +47,78 @@ if TYPE_CHECKING:  # pragma: no cover
 
     from app.models.track import Track
 
+# Escopos mínimos: documents (criar/editar os Docs gerados) e drive.file
+# (só arquivos criados pelo app — upload dos .mxl). Nada de drive completo.
 SCOPES = [
     "https://www.googleapis.com/auth/documents",
     "https://www.googleapis.com/auth/drive.file",
 ]
 DOC_URL_PATTERN = re.compile(r"docs\.google\.com/document/d/([^/]+)")
+
+
+def _save_credentials(credentials: "Credentials") -> Path:
+    """Grava o token com permissão 600, diretório 700 e escrita atômica.
+
+    O arquivo contém refresh_token: nunca logar seu conteúdo. A escrita vai
+    para um temporário no mesmo diretório e é renomeada (os.replace), para
+    um crash no meio não deixar token truncado.
+    """
+    path = Path(settings.google_credentials_file)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".google-credentials-")
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as tmp:
+            tmp.write(credentials.to_json())
+        os.replace(tmp_name, path)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+    return path
+
+
+def google_auth_status() -> dict[str, Any]:
+    """Estado da autenticação sem expor token nem caminho completo."""
+    path = Path(settings.google_credentials_file)
+    if not path.exists():
+        return {"authenticated": False, "reason": "sem token salvo"}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"authenticated": False, "reason": "arquivo de token ilegível"}
+    return {
+        "authenticated": bool(data.get("refresh_token") or data.get("token")),
+        "has_refresh_token": bool(data.get("refresh_token")),
+        "scopes": data.get("scopes") or SCOPES,
+        "expiry": data.get("expiry"),
+    }
+
+
+def disconnect_google(revoke: bool = True) -> dict[str, Any]:
+    """Revoga o token no Google (best-effort) e apaga o arquivo local."""
+    path = Path(settings.google_credentials_file)
+    revoked = False
+    if revoke and path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            token = data.get("refresh_token") or data.get("token")
+            if token:
+                request = urllib.request.Request(
+                    "https://oauth2.googleapis.com/revoke",
+                    data=urllib.parse.urlencode({"token": token}).encode(),
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                )
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    revoked = response.status == 200
+        except Exception:
+            revoked = False  # apagar local continua valendo
+    removed = path.exists()
+    path.unlink(missing_ok=True)
+    return {"disconnected": True, "revoked_remotely": revoked, "token_removed": removed}
 
 
 def build_oauth_flow(state: str | None = None) -> "Flow":
@@ -62,9 +133,7 @@ def exchange_google_code(code: str, state: str | None = None) -> "Credentials":
     flow = build_oauth_flow(state)
     flow.fetch_token(code=code)
     credentials = flow.credentials
-    credentials_path = Path(settings.google_credentials_file)
-    credentials_path.parent.mkdir(parents=True, exist_ok=True)
-    credentials_path.write_text(credentials.to_json(), encoding="utf-8")
+    _save_credentials(credentials)
     return credentials
 
 
@@ -80,7 +149,7 @@ def get_google_credentials() -> "Credentials":
     )
     if credentials and credentials.expired and credentials.refresh_token:
         credentials.refresh(Request())
-        credentials_path.write_text(credentials.to_json(), encoding="utf-8")
+        _save_credentials(credentials)
     if not credentials or not credentials.valid:
         raise RuntimeError("Google credentials are not configured")
     return credentials
