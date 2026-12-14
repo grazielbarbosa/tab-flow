@@ -1,4 +1,3 @@
-import logging
 from pathlib import Path
 
 from celery.exceptions import MaxRetriesExceededError
@@ -7,11 +6,18 @@ from googleapiclient.errors import HttpError
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.errors import describe_error
+from app.core.observability import (
+    correlation,
+    get_logger,
+    record_failure,
+    record_status,
+    stage_timer,
+)
 from app.models.track import Track, TrackStatus
 from app.services.audio_processor import RetryableAudioError
 from app.worker.celery_app import celery_app
 
-logger = logging.getLogger(__name__)
+logger = get_logger("worker")
 
 # Etapas de reprocessamento aceitas (issue #22; ver docs/fila-integracao.md).
 FROM_STEPS = ("cifra", "audio", "publicacao")
@@ -24,7 +30,7 @@ def _is_cancelled(db, track: Track) -> bool:
     return track.status == TrackStatus.CANCELLED
 
 
-def _mark_failed(db, track: Track, exc: Exception, *, after_retries: bool = False) -> bool:
+def _mark_failed(db, track: Track, exc: Exception, *, after_retries: bool = False, stage_name: str = "cifra") -> bool:
     """Marca FAILED, salvo se a música foi cancelada no meio do caminho.
 
     Retorna True se marcou FAILED; False se preservou o CANCELLED.
@@ -42,6 +48,8 @@ def _mark_failed(db, track: Track, exc: Exception, *, after_retries: bool = Fals
         logger.exception("track %s falhou: %s", track.id, detail)
     track.error_message = public
     db.commit()
+    record_status(track.status)
+    record_failure(stage_name)
     return True
 
 
@@ -78,11 +86,17 @@ def load_cached_result(track: Track) -> dict:
 
 @celery_app.task(bind=True, max_retries=5, name="app.worker.tasks.process_track_pipeline")
 def process_track_pipeline(self, track_id: int, from_step: str = "cifra"):
-    from app.services.audio_processor import process_audio
-    from app.services.google_workspace import upload_results
-
     if from_step not in FROM_STEPS:
         raise ValueError(f"from_step inválido: {from_step!r} (use {', '.join(FROM_STEPS)})")
+
+    # Correlação (#26): todo log desta execução carrega track_id/task_id.
+    with correlation(track_id=track_id, task_id=self.request.id):
+        return _run_pipeline(self, track_id, from_step)
+
+
+def _run_pipeline(self, track_id: int, from_step: str):
+    from app.services.audio_processor import process_audio
+    from app.services.google_workspace import upload_results
 
     db = SessionLocal()
     track = db.get(Track, track_id)
@@ -90,6 +104,9 @@ def process_track_pipeline(self, track_id: int, from_step: str = "cifra"):
         db.close()
         raise ValueError(f"Track {track_id} not found")
 
+    # Etapa corrente p/ métrica de falha; download/separação/transcrição
+    # moram dentro de process_audio — aqui a etapa é "audio".
+    stage = "cifra"
     try:
         # Reentrega (task_acks_late) ou cancelamento antes de começar:
         # não executar nem sobrescrever o CANCELLED.
@@ -102,12 +119,18 @@ def process_track_pipeline(self, track_id: int, from_step: str = "cifra"):
         if self.request.id:
             track.celery_task_id = self.request.id
         db.commit()
+        logger.info(
+            "processamento iniciado",
+            extra={"attempt": track.current_attempt, "from_step": from_step,
+                   "status": track.status.value},
+        )
 
         # Cifra: "cifra" refaz (a API limpou as seções); "audio" mantém as
         # seções e só busca se ainda não houver; "publicacao" não busca —
         # publica o que já está persistido.
         if from_step in ("cifra", "audio") and track.cifra_url and not track.cifra_sections:
-            process_cifra(track, db)
+            with stage_timer("cifra"):
+                process_cifra(track, db)
             if _is_cancelled(db, track):
                 logger.info("track %s cancelada após a cifra", track.id)
                 return
@@ -117,18 +140,25 @@ def process_track_pipeline(self, track_id: int, from_step: str = "cifra"):
             return
         if track.youtube_url:
             if from_step == "publicacao":
+                stage = "publicacao"
                 result = load_cached_result(track)
             else:
                 # Cache de arquivo pula download/separação já feitos;
                 # a transcrição roda de novo.
-                result = process_audio(track, db)
+                stage = "audio"
+                with stage_timer("audio"):
+                    result = process_audio(track, db)
             if _is_cancelled(db, track):
                 logger.info("track %s cancelada antes da publicação", track.id)
                 return
-            upload_results(track, result, db)
+            stage = "publicacao"
+            with stage_timer("publicacao"):
+                upload_results(track, result, db)
         elif track.cifra_url:
             # Só cifra: gera o Doc estruturado sem áudio/tabs.
-            upload_results(track, {}, db)
+            stage = "publicacao"
+            with stage_timer("publicacao"):
+                upload_results(track, {}, db)
 
         if _is_cancelled(db, track):
             # Cancelou durante a publicação: o Doc pode já ter sido criado
@@ -138,18 +168,24 @@ def process_track_pipeline(self, track_id: int, from_step: str = "cifra"):
         track.status = TrackStatus.COMPLETED
         track.error_message = None
         db.commit()
+        record_status(track.status)
+        logger.info("processamento concluído")
     except (RetryableAudioError, HttpError) as exc:
         db.rollback()
         if _is_cancelled(db, track):
             logger.info("track %s cancelada; sem retry: %s", track.id, exc)
             return
+        logger.warning(
+            "falha temporária, reagendando retry",
+            extra={"stage": stage, "attempt": self.request.retries + 1},
+        )
         try:
             raise self.retry(exc=exc, countdown=2 ** self.request.retries)
         except MaxRetriesExceededError:
-            if _mark_failed(db, track, exc, after_retries=True):
+            if _mark_failed(db, track, exc, after_retries=True, stage_name=stage):
                 raise
     except Exception as exc:
-        if _mark_failed(db, track, exc):
+        if _mark_failed(db, track, exc, stage_name=stage):
             raise
     finally:
         db.close()
