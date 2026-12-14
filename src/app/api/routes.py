@@ -39,6 +39,9 @@ class TrackResponse(BaseModel):
     execution_key: str | None = None
     capo: int | None = None
     cifra_sections: dict | None = None
+    # Para a tela decidir quais reprocessamentos oferecer (issue #22).
+    cifra_url: str | None = None
+    youtube_url: str | None = None
 
 
 def extract_video_id(url: str) -> str:
@@ -96,11 +99,17 @@ def create_track(payload: TrackCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=409, detail="Track already exists") from None
     db.refresh(track)
     try:
-        celery_app.send_task("app.worker.tasks.process_track_pipeline", args=[track.id])
+        result = celery_app.send_task(
+            "app.worker.tasks.process_track_pipeline", args=[track.id]
+        )
     except Exception:
         db.delete(track)
         db.commit()
         raise HTTPException(status_code=503, detail="Task queue is unavailable") from None
+    # Registra a task para o cancelamento poder revogá-la (issue #22).
+    # O worker também grava o próprio id ao começar, como rede de segurança.
+    track.celery_task_id = getattr(result, "id", None)
+    db.commit()
     return track_response(track)
 
 
@@ -137,4 +146,6 @@ def track_response(track: Track) -> TrackResponse:
         execution_key=track.execution_key,
         capo=track.capo,
         cifra_sections=track.cifra_sections,
+        cifra_url=track.cifra_url,
+        youtube_url=track.youtube_url,
     )
