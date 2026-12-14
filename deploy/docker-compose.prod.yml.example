@@ -1,0 +1,113 @@
+# Override de produção — copie para docker-compose.prod.yml na raiz do
+# projeto (ao lado do docker-compose.yml) e suba com:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# Pressupõe os serviços api/worker/redis do compose base, com a API na
+# porta 8000 e os dados (SQLite, áudios, token do Google) em /app/storage
+# dentro dos contêineres. Se o caminho no compose base for outro, ajuste
+# os volumes abaixo para o mesmo destino.
+# Nenhum segredo aqui: tudo vem do .env (fora do git, chmod 600).
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  api:
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Callback público do OAuth; precisa ser idêntico ao cadastrado no
+      # Google Cloud Console.
+      GOOGLE_REDIRECT_URI: https://${DOMAIN}/api/auth/google/callback
+    # Não publicar a 8000 na internet: só o Caddy fala com a API, pela
+    # rede interna do compose. (!override exige Docker Compose >= 2.24;
+    # em versões antigas, remova o "ports" do compose base.)
+    ports: !override []
+    expose:
+      - "8000"
+    volumes:
+      - tabflow_data:/app/storage
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    logging: *default-logging
+
+  worker:
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      GOOGLE_REDIRECT_URI: https://${DOMAIN}/api/auth/google/callback
+    volumes:
+      - tabflow_data:/app/storage
+    healthcheck:
+      # Sem broker configurado aqui de propósito: só confere se o processo
+      # do Celery está vivo (a fila em si é observada pela própria API).
+      test: ["CMD-SHELL", "pgrep -f 'celery.*worker' > /dev/null"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          # Demucs/Basic Pitch são a parte pesada; a VM Always Free ARM
+          # tem até 24 GB no total. Se a sua VM for menor, reduza aqui.
+          memory: 12g
+    logging: *default-logging
+
+  redis:
+    restart: unless-stopped
+    # Sem porta publicada: só api/worker acessam, pela rede interna.
+    ports: !override []
+    volumes:
+      - redis_data:/data
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    logging: *default-logging
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?defina DOMAIN no .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    logging: *default-logging
+
+volumes:
+  tabflow_data:
+  redis_data:
+  caddy_data:
+  caddy_config:
