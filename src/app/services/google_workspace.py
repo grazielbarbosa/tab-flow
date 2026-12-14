@@ -172,7 +172,8 @@ def _built_document(track: "Track", result: dict):
         youtube_url=track.youtube_url,
         bpm=track.bpm,
         cifra_sections=track.cifra_sections,
-        tabs=result.get("tabs"),
+        # result sem tabs (republicação/regeneração): usa a persistida.
+        tabs=result.get("tabs") or getattr(track, "tabs_text", None),
         solo_markers=_merged_solo_markers(track, result),
     )
 
