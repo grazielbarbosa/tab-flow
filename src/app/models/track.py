@@ -15,6 +15,7 @@ class TrackStatus(str, enum.Enum):
     UPLOADING = "UPLOADING"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
 
 
 class Track(Base):
@@ -29,6 +30,7 @@ class Track(Base):
     musical_key: Mapped[str | None] = mapped_column(String, nullable=True)
     execution_key: Mapped[str | None] = mapped_column(String, nullable=True)
     capo: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    celery_task_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     cifra_sections: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     upload_state: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     status: Mapped[TrackStatus] = mapped_column(
