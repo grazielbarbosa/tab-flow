@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>TabFlow — cifra e transcrição</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-muted: #eef1f5;
+      --text: #17202a;
+      --muted: #5d6b7a;
+      --border: #d7dee7;
+      --accent: #175cd3;
+      --accent-hover: #124aab;
+      --on-accent: #ffffff;
+      --success: #067647;
+      --success-bg: #ecfdf3;
+      --error: #b42318;
+      --error-bg: #fef3f2;
+      --warning: #b54708;
+      --warning-bg: #fffaeb;
+      --shadow: 0 18px 45px rgb(16 24 40 / 10%);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1218;
+        --surface: #151d27;
+        --surface-muted: #1d2937;
+        --text: #edf3f9;
+        --muted: #a8b7c7;
+        --border: #304154;
+        --accent: #6aa6ff;
+        --accent-hover: #8db9ff;
+        --on-accent: #071426;
+        --success: #5ee0a0;
+        --success-bg: #0d2d21;
+        --error: #ff9a92;
+        --error-bg: #3a1714;
+        --warning: #ffc46b;
+        --warning-bg: #38280d;
+        --shadow: 0 18px 45px rgb(0 0 0 / 35%);
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.5;
+    }
+
+    main {
+      width: min(880px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 48px 0 64px;
+    }
+
+    header { margin-bottom: 28px; }
+
+    .eyebrow {
+      margin: 0 0 8px;
+      color: var(--accent);
+      font-size: .82rem;
+      font-weight: 750;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(2.2rem, 7vw, 4rem);
+      line-height: 1.02;
+      letter-spacing: -.045em;
+    }
+
+    .intro {
+      max-width: 680px;
+      margin: 16px 0 0;
+      color: var(--muted);
+      font-size: 1.05rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      box-shadow: var(--shadow);
+      padding: clamp(20px, 4vw, 34px);
+    }
+
+    .auth {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 28px;
+      padding: 16px;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--surface-muted);
+    }
+
+    .auth p { margin: 0; color: var(--muted); }
+    .auth strong { color: var(--text); }
+
+    label {
+      display: block;
+      margin: 22px 0 8px;
+      font-weight: 700;
+    }
+
+    label:first-of-type { margin-top: 0; }
+
+    .hint {
+      display: block;
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: .9rem;
+      font-weight: 450;
+    }
+
+    input {
+      width: 100%;
+      min-height: 50px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--text);
+      padding: 12px 14px;
+      font: inherit;
+    }
+
+    input::placeholder { color: var(--muted); opacity: .78; }
+
+    input:focus-visible,
+    button:focus-visible,
+    a:focus-visible {
+      outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
+      outline-offset: 2px;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 28px;
+    }
+
+    button,
+    .button-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 48px;
+      border-radius: 12px;
+      padding: 11px 18px;
+      font: inherit;
+      font-weight: 750;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    button {
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+
+    button:hover:not(:disabled) {
+      border-color: var(--accent-hover);
+      background: var(--accent-hover);
+    }
+
+    button:disabled {
+      cursor: wait;
+      opacity: .62;
+    }
+
+    .secondary {
+      border-color: var(--border);
+      background: var(--surface);
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .secondary:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: var(--surface);
+      color: var(--accent);
+    }
+
+    .form-error {
+      display: none;
+      margin: 18px 0 0;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--error-bg);
+      color: var(--error);
+      font-weight: 650;
+    }
+
+    .form-error.visible { display: block; }
+
+    .result {
+      display: none;
+      margin-top: 24px;
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      padding: clamp(20px, 4vw, 34px);
+    }
+
+    .result.visible { display: block; }
+
+    .result-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 18px;
+    }
+
+    .result h2 {
+      margin: 0;
+      font-size: clamp(1.45rem, 4vw, 2rem);
+      letter-spacing: -.025em;
+    }
+
+    .track-id {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: .92rem;
+    }
+
+    .status {
+      flex: 0 0 auto;
+      border-radius: 999px;
+      padding: 7px 12px;
+      background: var(--warning-bg);
+      color: var(--warning);
+      font-size: .9rem;
+      font-weight: 800;
+    }
+
+    .status.completed { background: var(--success-bg); color: var(--success); }
+    .status.failed { background: var(--error-bg); color: var(--error); }
+
+    .progress {
+      height: 8px;
+      margin: 24px 0;
+      overflow: hidden;
+      border-radius: 999px;
+      background: var(--surface-muted);
+    }
+
+    .progress-bar {
+      width: 8%;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--accent);
+      transition: width .45s ease;
+    }
+
+    .metadata {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin: 0;
+    }
+
+    .metadata div {
+      min-width: 0;
+      border-radius: 14px;
+      background: var(--surface-muted);
+      padding: 14px;
+    }
+
+    dt {
+      color: var(--muted);
+      font-size: .78rem;
+      font-weight: 750;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+
+    dd {
+      margin: 4px 0 0;
+      overflow-wrap: anywhere;
+      font-weight: 700;
+    }
+
+    .message {
+      margin: 22px 0 0;
+      color: var(--muted);
+    }
+
+    .message.error { color: var(--error); font-weight: 650; }
+
+    .result-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 24px;
+    }
+
+    .doc-link {
+      background: var(--success);
+      color: #ffffff;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .doc-link { color: #06251a; }
+    }
+
+    footer {
+      margin-top: 24px;
+      color: var(--muted);
+      font-size: .92rem;
+      text-align: center;
+    }
+
+    @media (max-width: 680px) {
+      main { padding-top: 30px; }
+      .auth, .result-header { align-items: stretch; flex-direction: column; }
+      .auth button, .actions button { width: 100%; }
+      .metadata { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .status { align-self: flex-start; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .progress-bar { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">TabFlow</p>
+      <h1>Cifra sem repetições, direto no Google Docs.</h1>
+      <p class="intro">
+        Informe a cifra, o vídeo ou os dois. O TabFlow organiza as seções,
+        transcreve o áudio quando houver YouTube e acompanha o processamento aqui.
+      </p>
+    </header>
+
+    <section class="card" aria-labelledby="form-title">
+      <h2 id="form-title" hidden>Adicionar música</h2>
+
+      <div class="auth">
+        <p>
+          <strong>Primeira vez?</strong><br>
+          Autorize o Google para o TabFlow criar o documento e enviar os arquivos.
+        </p>
+        <button class="secondary" id="google-auth" type="button">Autorizar o Google</button>
+      </div>
+
+      <form id="track-form" novalidate>
+        <label for="cifra-url">
+          URL da cifra
+          <span class="hint">Página da música no Cifra Club.</span>
+        </label>
+        <input
+          id="cifra-url"
+          name="cifra_url"
+          type="url"
+          inputmode="url"
+          autocomplete="url"
+          placeholder="https://www.cifraclub.com.br/artista/musica/"
+        >
+
+        <label for="youtube-url">
+          URL do YouTube
+          <span class="hint">Usada para detectar BPM, solos e gerar a transcrição.</span>
+        </label>
+        <input
+          id="youtube-url"
+          name="youtube_url"
+          type="url"
+          inputmode="url"
+          autocomplete="url"
+          placeholder="https://www.youtube.com/watch?v=..."
+        >
+
+        <p class="form-error" id="form-error" role="alert"></p>
+
+        <div class="actions">
+          <button id="submit-button" type="submit">Processar música</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="result" id="result" aria-labelledby="result-title" aria-live="polite">
+      <div class="result-header">
+        <div>
+          <h2 id="result-title">Processando música</h2>
+          <p class="track-id" id="track-id"></p>
+        </div>
+        <span class="status" id="status-badge">Na fila</span>
+      </div>
+
+      <div class="progress" aria-hidden="true">
+        <div class="progress-bar" id="progress-bar"></div>
+      </div>
+
+      <dl class="metadata">
+        <div>
+          <dt>Artista</dt>
+          <dd id="artist">—</dd>
+        </div>
+        <div>
+          <dt>Música</dt>
+          <dd id="title">—</dd>
+        </div>
+        <div>
+          <dt>Tom</dt>
+          <dd id="musical-key">—</dd>
+        </div>
+        <div>
+          <dt>BPM</dt>
+          <dd id="bpm">—</dd>
+        </div>
+      </dl>
+
+      <p class="message" id="result-message">Aguardando o início do processamento…</p>
+      <div class="result-links" id="result-links"></div>
+    </section>
+
+    <footer>Você pode deixar esta página aberta enquanto o processamento acontece.</footer>
+  </main>
+
+  <script>
+    "use strict";
+
+    const POLL_INTERVAL_MS = 3000;
+    const MAX_CONSECUTIVE_POLL_ERRORS = 5;
+
+    const STATUS_INFO = {
+      PENDING: { label: "Na fila", message: "A música entrou na fila e logo começa a ser processada.", progress: 8 },
+      DOWNLOADING: { label: "Baixando", message: "Baixando o áudio do YouTube…", progress: 22 },
+      SEPARATING: { label: "Separando instrumentos", message: "Separando voz e instrumentos do áudio…", progress: 45 },
+      TRANSCRIBING: { label: "Transcrevendo", message: "Analisando BPM e transcrevendo as notas…", progress: 68 },
+      UPLOADING: { label: "Publicando", message: "Criando o Google Doc e enviando os arquivos…", progress: 88 },
+      COMPLETED: { label: "Concluído", message: "Processamento concluído.", progress: 100 },
+      FAILED: { label: "Falhou", message: "Não foi possível concluir o processamento.", progress: 100 }
+    };
+
+    const form = document.querySelector("#track-form");
+    const cifraInput = document.querySelector("#cifra-url");
+    const youtubeInput = document.querySelector("#youtube-url");
+    const submitButton = document.querySelector("#submit-button");
+    const formError = document.querySelector("#form-error");
+    const authButton = document.querySelector("#google-auth");
+
+    const result = document.querySelector("#result");
+    const resultTitle = document.querySelector("#result-title");
+    const trackIdElement = document.querySelector("#track-id");
+    const statusBadge = document.querySelector("#status-badge");
+    const progressBar = document.querySelector("#progress-bar");
+    const resultMessage = document.querySelector("#result-message");
+    const resultLinks = document.querySelector("#result-links");
+
+    let pollTimer = null;
+    let currentTrackId = null;
+    let consecutivePollErrors = 0;
+
+    function showFormError(message) {
+      formError.textContent = message || "";
+      formError.classList.toggle("visible", Boolean(message));
+    }
+
+    function detailToMessage(detail, fallback) {
+      if (typeof detail === "string" && detail.trim()) return detail;
+      if (Array.isArray(detail)) {
+        const messages = detail
+          .map((item) => item && typeof item.msg === "string" ? item.msg : "")
+          .filter(Boolean);
+        if (messages.length) return messages.join(" ");
+      }
+      return fallback;
+    }
+
+    async function readJson(response) {
+      const text = await response.text();
+      if (!text) return {};
+      try {
+        return JSON.parse(text);
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function validateUrl(value, fieldName) {
+      if (!value) return "";
+      let parsed;
+      try {
+        parsed = new URL(value);
+      } catch (_) {
+        return `Confira a URL ${fieldName}: ela não parece válida.`;
+      }
+      if (parsed.protocol !== "https:") {
+        return `A URL ${fieldName} precisa começar com https://.`;
+      }
+      return "";
+    }
+
+    function setSubmitting(isSubmitting) {
+      submitButton.disabled = isSubmitting;
+      submitButton.textContent = isSubmitting ? "Enviando…" : "Processar música";
+    }
+
+    function stopPolling() {
+      if (pollTimer !== null) {
+        window.clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    function schedulePoll(trackId, delay = POLL_INTERVAL_MS) {
+      stopPolling();
+      pollTimer = window.setTimeout(() => pollTrack(trackId), delay);
+    }
+
+    function setText(selector, value) {
+      document.querySelector(selector).textContent = value || "—";
+    }
+
+    function sectionCount(track) {
+      const sections = track.cifra_sections && track.cifra_sections.sections;
+      return Array.isArray(sections) ? sections.length : 0;
+    }
+
+    function renderLinks(track) {
+      resultLinks.replaceChildren();
+
+      if (track.google_doc_url) {
+        const docLink = document.createElement("a");
+        docLink.className = "button-link doc-link";
+        docLink.href = track.google_doc_url;
+        docLink.target = "_blank";
+        docLink.rel = "noopener noreferrer";
+        docLink.textContent = "Abrir no Google Docs";
+        resultLinks.append(docLink);
+      }
+
+      let driveUrls = [];
+      if (typeof track.google_drive_mxl_url === "string") {
+        try {
+          const parsed = JSON.parse(track.google_drive_mxl_url);
+          if (Array.isArray(parsed)) driveUrls = parsed.filter((url) => typeof url === "string");
+        } catch (_) {
+          driveUrls = [track.google_drive_mxl_url];
+        }
+      }
+
+      driveUrls.forEach((url, index) => {
+        const link = document.createElement("a");
+        link.className = "button-link secondary";
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = driveUrls.length > 1 ? `MusicXML ${index + 1}` : "Abrir MusicXML";
+        resultLinks.append(link);
+      });
+    }
+
+    function renderTrack(track) {
+      const status = String(track.status || track.step || "PENDING").toUpperCase();
+      const info = STATUS_INFO[status] || {
+        label: status,
+        message: "Processando…",
+        progress: 50
+      };
+
+      result.classList.add("visible");
+      trackIdElement.textContent = track.track_id ? `Música #${track.track_id}` : "";
+      statusBadge.textContent = info.label;
+      statusBadge.className = `status${status === "COMPLETED" ? " completed" : status === "FAILED" ? " failed" : ""}`;
+      progressBar.style.width = `${info.progress}%`;
+
+      setText("#artist", track.artist);
+      setText("#title", track.title);
+      setText("#musical-key", track.musical_key);
+      setText("#bpm", typeof track.bpm === "number" ? String(Math.round(track.bpm)) : "");
+
+      if (track.artist && track.title) {
+        resultTitle.textContent = `${track.artist} — ${track.title}`;
+      } else if (track.title) {
+        resultTitle.textContent = track.title;
+      } else {
+        resultTitle.textContent = status === "COMPLETED" ? "Música processada" : "Processando música";
+      }
+
+      resultMessage.classList.toggle("error", status === "FAILED");
+      if (status === "FAILED") {
+        resultMessage.textContent = track.error_message || info.message;
+      } else if (status === "COMPLETED") {
+        const count = sectionCount(track);
+        const sectionsText = count ? ` ${count} ${count === 1 ? "seção única identificada" : "seções únicas identificadas"}.` : "";
+        resultMessage.textContent = track.google_doc_url
+          ? `Tudo pronto.${sectionsText}`
+          : `Cifra estruturada.${sectionsText} O documento aparecerá aqui quando for publicado.`;
+      } else {
+        resultMessage.textContent = info.message;
+      }
+
+      renderLinks(track);
+      return status;
+    }
+
+    async function pollTrack(trackId) {
+      if (trackId !== currentTrackId) return;
+
+      try {
+        const response = await fetch(`/api/tracks/${encodeURIComponent(trackId)}`, {
+          headers: { "Accept": "application/json" }
+        });
+        const data = await readJson(response);
+        if (!response.ok) {
+          throw new Error(detailToMessage(data.detail, "Não foi possível consultar o andamento."));
+        }
+
+        consecutivePollErrors = 0;
+        const status = renderTrack(data);
+        if (status !== "COMPLETED" && status !== "FAILED") {
+          schedulePoll(trackId);
+        }
+      } catch (error) {
+        consecutivePollErrors += 1;
+        if (consecutivePollErrors >= MAX_CONSECUTIVE_POLL_ERRORS) {
+          result.classList.add("visible");
+          resultMessage.classList.add("error");
+          resultMessage.textContent = "Perdi contato com o servidor ao acompanhar o processamento. Recarregue a página para tentar de novo.";
+          statusBadge.textContent = "Sem conexão";
+          statusBadge.className = "status failed";
+          return;
+        }
+        resultMessage.classList.remove("error");
+        resultMessage.textContent = "Conexão instável ao consultar o andamento. Tentando novamente…";
+        schedulePoll(trackId);
+      }
+    }
+
+    function startTracking(track) {
+      currentTrackId = track.track_id;
+      consecutivePollErrors = 0;
+      const status = renderTrack(track);
+      result.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+      const url = new URL(window.location.href);
+      url.searchParams.set("track", String(track.track_id));
+      window.history.replaceState({}, "", url);
+
+      if (status !== "COMPLETED" && status !== "FAILED") {
+        schedulePoll(track.track_id);
+      }
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      showFormError("");
+
+      const cifraUrl = cifraInput.value.trim();
+      const youtubeUrl = youtubeInput.value.trim();
+
+      if (!cifraUrl && !youtubeUrl) {
+        showFormError("Informe pelo menos uma URL: a da cifra, a do YouTube ou as duas.");
+        cifraInput.focus();
+        return;
+      }
+
+      const validationError =
+        validateUrl(cifraUrl, "da cifra") || validateUrl(youtubeUrl, "do YouTube");
+      if (validationError) {
+        showFormError(validationError);
+        return;
+      }
+
+      const payload = {};
+      if (cifraUrl) payload.cifra_url = cifraUrl;
+      if (youtubeUrl) payload.youtube_url = youtubeUrl;
+
+      stopPolling();
+      setSubmitting(true);
+      try {
+        const response = await fetch("/api/tracks", {
+          method: "POST",
+          headers: {
+            "Accept": "application/json",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(payload)
+        });
+        const data = await readJson(response);
+        if (!response.ok) {
+          throw new Error(detailToMessage(data.detail, "Não foi possível iniciar o processamento."));
+        }
+        startTracking(data);
+      } catch (error) {
+        showFormError(error instanceof Error ? error.message : "Não foi possível iniciar o processamento.");
+      } finally {
+        setSubmitting(false);
+      }
+    });
+
+    authButton.addEventListener("click", async () => {
+      showFormError("");
+      authButton.disabled = true;
+      authButton.textContent = "Abrindo autorização…";
+      try {
+        const response = await fetch("/api/auth/google", {
+          headers: { "Accept": "application/json" }
+        });
+        const data = await readJson(response);
+        if (!response.ok || !data.authorization_url) {
+          throw new Error(detailToMessage(data.detail, "Não foi possível iniciar a autorização do Google."));
+        }
+        window.location.assign(data.authorization_url);
+      } catch (error) {
+        showFormError(error instanceof Error ? error.message : "Não foi possível iniciar a autorização do Google.");
+        authButton.disabled = false;
+        authButton.textContent = "Autorizar o Google";
+      }
+    });
+
+    const initialTrackId = new URLSearchParams(window.location.search).get("track");
+    if (initialTrackId && /^\d+$/.test(initialTrackId)) {
+      currentTrackId = Number(initialTrackId);
+      result.classList.add("visible");
+      trackIdElement.textContent = `Música #${initialTrackId}`;
+      pollTrack(currentTrackId);
+    }
+  </script>
+</body>
+</html>
