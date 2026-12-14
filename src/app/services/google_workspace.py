@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from app.core.config import settings
 from app.models.track import TrackStatus
+from app.services.doc_builder import build_document
 
 if TYPE_CHECKING:  # pragma: no cover
     from google.oauth2.credentials import Credentials
@@ -105,8 +106,17 @@ def _persist(track: "Track", db: "Session", state: dict[str, Any]) -> None:
     db.commit()
 
 
-def _document_text(track: "Track", result: dict) -> str:
-    return f"{track.title or track.video_id}\nBPM: {track.bpm or 'Unknown'}\n{result.get('tabs', '')}\n"
+def _built_document(track: "Track", result: dict):
+    return build_document(
+        artist=track.artist,
+        title=track.title or track.video_id,
+        musical_key=track.musical_key,
+        youtube_url=track.youtube_url,
+        bpm=track.bpm,
+        cifra_sections=track.cifra_sections,
+        tabs=result.get("tabs"),
+        solo_markers=result.get("solo_markers"),
+    )
 
 
 def _existing_document_text(docs: Any, document_id: str) -> str:
@@ -124,7 +134,7 @@ def _ensure_document(track: "Track", result: dict, db: "Session", docs: Any, sta
     document_id = state.get("document_id")
     if not document_id:
         document = docs.documents().create(
-            body={"title": track.title or track.video_id}
+            body={"title": f"{track.artist} - {track.title}" if track.artist and track.title else (track.title or track.video_id)}
         ).execute()
         document_id = document["documentId"]
         state["document_id"] = document_id
@@ -132,7 +142,8 @@ def _ensure_document(track: "Track", result: dict, db: "Session", docs: Any, sta
         _persist(track, db, state)  # antes de qualquer outra chamada externa
 
     if not state.get("doc_content_inserted"):
-        document_text = _document_text(track, result)
+        built = _built_document(track, result)
+        document_text = built.text
         # Falha entre inserir e persistir a flag: o texto já está no Doc.
         if document_text.strip() and document_text.strip() in _existing_document_text(
             docs, document_id
@@ -140,25 +151,37 @@ def _ensure_document(track: "Track", result: dict, db: "Session", docs: Any, sta
             state["doc_content_inserted"] = True
             _persist(track, db, state)
         else:
-            docs.documents().batchUpdate(
-                documentId=document_id,
-                body={
-                    "requests": [
-                        {"insertText": {"endOfSegmentLocation": {}, "text": document_text}},
-                        {
-                            "updateTextStyle": {
-                                "range": {
-                                    "startIndex": 1,
-                                    "endIndex": 1 + len(document_text),
-                                },
-                                "textStyle": {
-                                    "weightedFontFamily": {"fontFamily": "Courier New"}
-                                },
-                                "fields": "weightedFontFamily",
-                            }
+            requests: list[dict] = [
+                {"insertText": {"endOfSegmentLocation": {}, "text": document_text}},
+                {
+                    "updateTextStyle": {
+                        "range": {"startIndex": 1, "endIndex": 1 + len(document_text)},
+                        "textStyle": {
+                            "weightedFontFamily": {"fontFamily": built.font_family}
                         },
-                    ]
+                        "fields": "weightedFontFamily",
+                    }
                 },
+            ]
+            # Índices do Docs API são 1-based no corpo do documento.
+            bold_ranges = list(built.bold_ranges)
+            if built.title_range:
+                bold_ranges.append(built.title_range)
+            for bold in bold_ranges:
+                requests.append(
+                    {
+                        "updateTextStyle": {
+                            "range": {
+                                "startIndex": 1 + bold.start,
+                                "endIndex": 1 + bold.end,
+                            },
+                            "textStyle": {"bold": True},
+                            "fields": "bold",
+                        }
+                    }
+                )
+            docs.documents().batchUpdate(
+                documentId=document_id, body={"requests": requests}
             ).execute()
             state["doc_content_inserted"] = True
             _persist(track, db, state)
