@@ -1,6 +1,6 @@
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import settings
@@ -21,3 +21,24 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+# Colunas adicionadas após a primeira versão; bancos SQLite existentes são
+# migrados no startup sem perder registros (Alembic entra na issue #13).
+_ADDED_COLUMNS = {
+    "cifra_url": "VARCHAR",
+    "artist": "VARCHAR",
+    "musical_key": "VARCHAR",
+    "cifra_sections": "JSON",
+}
+
+
+def ensure_schema() -> None:
+    Base.metadata.create_all(bind=engine)
+    if not settings.database_url.startswith("sqlite"):
+        return
+    existing = {column["name"] for column in inspect(engine).get_columns("tracks")}
+    with engine.begin() as connection:
+        for name, ddl_type in _ADDED_COLUMNS.items():
+            if name not in existing:
+                connection.execute(text(f"ALTER TABLE tracks ADD COLUMN {name} {ddl_type}"))

@@ -6,13 +6,13 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.api.auth import router as auth_router
 from app.api.routes import router
 from app.core.config import settings
-from app.core.database import Base, engine
+from app.core.database import engine, ensure_schema
 from app.models import Track  # noqa: F401
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    Base.metadata.create_all(bind=engine)
+    ensure_schema()
     yield
 
 

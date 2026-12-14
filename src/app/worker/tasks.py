@@ -21,8 +21,12 @@ def process_track_pipeline(self, track_id: int):
     try:
         track.current_attempt = self.request.retries + 1
         db.commit()
-        result = process_audio(track, db)
-        upload_results(track, result, db)
+        if track.cifra_url and not track.cifra_sections:
+            process_cifra(track, db)
+        if track.youtube_url:
+            result = process_audio(track, db)
+            upload_results(track, result, db)
+        # Sem YouTube: termina com a cifra estruturada; o Doc é a issue #9.
         track.status = TrackStatus.COMPLETED
         track.error_message = None
         db.commit()
@@ -41,3 +45,41 @@ def process_track_pipeline(self, track_id: int):
         raise
     finally:
         db.close()
+
+
+def process_cifra(track: Track, db) -> None:
+    """Baixa a cifra, deduplica as seções e persiste no registro."""
+    from app.services.cifra_parser import parse_cifra_body
+    from app.services.cifra_scraper import fetch_cifra
+
+    cifra = fetch_cifra(track.cifra_url)
+    parsed = parse_cifra_body(cifra.body)
+    track.artist = track.artist or cifra.artist
+    track.title = track.title or cifra.title
+    track.musical_key = cifra.key
+    track.cifra_sections = {
+        "sections": [
+            {
+                "name": section.name,
+                "occurrences": section.occurrences,
+                "lines": [
+                    {"text": line.text, "backing_vocal": line.backing_vocal}
+                    for line in section.lines
+                ],
+            }
+            for section in parsed.sections
+        ],
+        "sequence": [
+            {
+                "name": item.name,
+                "section_index": item.section_index,
+                "is_repeat": item.is_repeat,
+            }
+            for item in parsed.sequence
+        ],
+        "chords": [
+            {"line": c.line, "start": c.start, "end": c.end, "chord": c.chord}
+            for c in cifra.chords
+        ],
+    }
+    db.commit()

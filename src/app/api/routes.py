@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.track import Track, TrackStatus
+from app.services.cifra_scraper import CifraScraperError, validate_cifra_url
 from app.worker.celery_app import celery_app
 
 router = APIRouter()
@@ -16,7 +17,11 @@ YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
 
 
 class TrackCreate(BaseModel):
-    url: str = Field(min_length=1)
+    # Formato novo: cifra_url e/ou youtube_url. `url` é o formato antigo
+    # (só YouTube), mantido para compatibilidade.
+    cifra_url: str | None = Field(default=None, min_length=1)
+    youtube_url: str | None = Field(default=None, min_length=1)
+    url: str | None = Field(default=None, min_length=1)
 
 
 class TrackResponse(BaseModel):
@@ -27,6 +32,10 @@ class TrackResponse(BaseModel):
     google_drive_mxl_url: str | None = None
     bpm: float | None = None
     error_message: str | None = None
+    artist: str | None = None
+    title: str | None = None
+    musical_key: str | None = None
+    cifra_sections: dict | None = None
 
 
 def extract_video_id(url: str) -> str:
@@ -49,19 +58,35 @@ def canonicalize_url(url: str, video_id: str) -> str:
 
 @router.post("/tracks", response_model=TrackResponse, status_code=status.HTTP_202_ACCEPTED)
 def create_track(payload: TrackCreate, db: Session = Depends(get_db)):
-    video_id = extract_video_id(payload.url)
-    canonical_url = canonicalize_url(payload.url, video_id)
-    existing = db.query(Track).filter(Track.video_id == video_id).first()
+    youtube_url = payload.youtube_url or payload.url
+    if not youtube_url and not payload.cifra_url:
+        raise HTTPException(status_code=422, detail="Informe cifra_url e/ou youtube_url")
+
+    video_id = extract_video_id(youtube_url) if youtube_url else None
+    canonical_url = canonicalize_url(youtube_url, video_id) if youtube_url else None
+    cifra_url = None
+    if payload.cifra_url:
+        try:
+            cifra_url = validate_cifra_url(payload.cifra_url)
+        except CifraScraperError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    existing = find_existing(db, video_id, cifra_url)
     if existing:
         return track_response(existing)
 
-    track = Track(youtube_url=canonical_url, video_id=video_id, status=TrackStatus.PENDING)
+    track = Track(
+        youtube_url=canonical_url,
+        video_id=video_id,
+        cifra_url=cifra_url,
+        status=TrackStatus.PENDING,
+    )
     db.add(track)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        existing = db.query(Track).filter(Track.video_id == video_id).first()
+        existing = find_existing(db, video_id, cifra_url)
         if existing:
             return track_response(existing)
         raise HTTPException(status_code=409, detail="Track already exists") from None
@@ -73,6 +98,16 @@ def create_track(payload: TrackCreate, db: Session = Depends(get_db)):
         db.commit()
         raise HTTPException(status_code=503, detail="Task queue is unavailable") from None
     return track_response(track)
+
+
+def find_existing(db: Session, video_id: str | None, cifra_url: str | None) -> Track | None:
+    if video_id:
+        found = db.query(Track).filter(Track.video_id == video_id).first()
+        if found:
+            return found
+    if cifra_url:
+        return db.query(Track).filter(Track.cifra_url == cifra_url).first()
+    return None
 
 
 @router.get("/tracks/{track_id}", response_model=TrackResponse)
@@ -92,4 +127,8 @@ def track_response(track: Track) -> TrackResponse:
         google_drive_mxl_url=track.google_drive_mxl_url,
         bpm=track.bpm,
         error_message=track.error_message,
+        artist=track.artist,
+        title=track.title,
+        musical_key=track.musical_key,
+        cifra_sections=track.cifra_sections,
     )

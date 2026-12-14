@@ -23,7 +23,7 @@ celery_app.conf.update(
 
 @worker_process_init.connect
 def init_worker_database(**_: object) -> None:
-    from app.core.database import Base, engine
+    from app.core.database import ensure_schema
     from app.models import Track  # noqa: F401
 
-    Base.metadata.create_all(bind=engine)
+    ensure_schema()

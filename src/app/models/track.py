@@ -21,9 +21,13 @@ class Track(Base):
     __tablename__ = "tracks"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    youtube_url: Mapped[str] = mapped_column(String, unique=True, index=True)
-    video_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    youtube_url: Mapped[str | None] = mapped_column(String, unique=True, index=True, nullable=True)
+    video_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    cifra_url: Mapped[str | None] = mapped_column(String, unique=True, index=True, nullable=True)
+    artist: Mapped[str | None] = mapped_column(String, nullable=True)
     title: Mapped[str | None] = mapped_column(String, nullable=True)
+    musical_key: Mapped[str | None] = mapped_column(String, nullable=True)
+    cifra_sections: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     status: Mapped[TrackStatus] = mapped_column(
         Enum(TrackStatus),
         default=TrackStatus.PENDING,
