@@ -42,6 +42,8 @@ class TrackResponse(BaseModel):
     # Para a tela decidir quais reprocessamentos oferecer (issue #22).
     cifra_url: str | None = None
     youtube_url: str | None = None
+    harmony_report: dict | None = None
+    quality_report: dict | None = None
 
 
 def extract_video_id(url: str) -> str:
@@ -148,4 +150,6 @@ def track_response(track: Track) -> TrackResponse:
         cifra_sections=track.cifra_sections,
         cifra_url=track.cifra_url,
         youtube_url=track.youtube_url,
+        harmony_report=track.harmony_report,
+        quality_report=track.quality_report,
     )
