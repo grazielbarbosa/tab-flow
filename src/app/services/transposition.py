@@ -200,3 +200,11 @@ def suggest_capo(original_key: str, target_key: str) -> list[CapoSuggestion]:
         suggestions,
         key=lambda s: (s.score - (1 if s.capo == 0 and s.score <= 1 else 0), s.capo),
     )
+
+
+def semitones_between(original_key: str, target_key: str) -> int:
+    """Semitons (com sinal, caminho mais curto) entre dois tons."""
+    original, _ = _parse_key(original_key)
+    target, _ = _parse_key(target_key)
+    diff = (target - original) % 12
+    return diff - 12 if diff > 6 else diff
