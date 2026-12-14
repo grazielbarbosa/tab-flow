@@ -195,6 +195,15 @@ def build_document(
         emit("\n")
     emit_solos(len(sequence))
 
+    # --- Diagramas de acordes ---
+    if cifra_sections:
+        from app.services.chord_diagrams import extract_unique_chords, render_chord_sheet
+
+        sheet = render_chord_sheet(extract_unique_chords(cifra_sections))
+        if sheet.strip():
+            emit("[Acordes]\n\n")
+            emit(sheet.rstrip() + "\n\n")
+
     # --- Tablatura ao final ---
     if tabs and tabs.strip():
         emit("[Tablatura]\n\n")
