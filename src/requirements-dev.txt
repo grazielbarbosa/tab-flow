@@ -1,0 +1,24 @@
+# Dependências leves para rodar os testes (CI e desenvolvimento).
+#
+# Derivado da cadeia de imports real de src/tests:
+#   tests/test_routes.py -> app.api.routes
+#     -> fastapi, pydantic, sqlalchemy
+#     -> app.core.database -> app.core.config -> pydantic-settings
+#     -> app.models.track -> sqlalchemy
+#     -> app.worker.celery_app -> celery (broker Redis)
+#
+# Fora daqui de propósito (pesadas e/ou não importadas pelos testes):
+# demucs, basic-pitch, librosa, music21, yt-dlp, google-*,
+# uvicorn, alembic, python-multipart, itsdangerous.
+# Quando um teste novo importar um módulo que puxe alguma delas, adicionar
+# aqui apenas o necessário — ou marcar o teste como integração e rodá-lo
+# fora do CI leve. Ver NOTAS.md na raiz do repositório (plano de pinagem).
+#
+# Faixas compatíveis em vez de pin exato: o pin reproduzível vem do lock
+# gerado e validado conforme o plano em NOTAS.md.
+pytest>=8,<9
+fastapi>=0.115,<1
+pydantic>=2,<3
+pydantic-settings>=2,<3
+sqlalchemy>=2,<3
+celery[redis]>=5.4,<6
