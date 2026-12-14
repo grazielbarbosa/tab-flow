@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.track import Track, TrackStatus
+from app.services.tablature import BASS_TUNING, GUITAR_TUNING, Note, TablatureError, generate_tablature
 
 
 class RetryableAudioError(RuntimeError):
@@ -113,7 +114,7 @@ def transcribe_stems(track: Track, raw_path: Path, stems_dir: Path, midi_dir: Pa
         score.write("musicxml", fp=str(mxl_path))
         mxl_paths.append(mxl_path)
         instrument = "Bass" if "bass" in midi_path.parts else "Guitar"
-        tabs.append(f"{instrument} ({midi_path.stem})\n{format_tabs(score)}")
+        tabs.append(f"{instrument} ({midi_path.stem})\n{format_tabs(score, bass=instrument == 'Bass')}")
 
     return {"raw": raw_path, "midi": midi_paths, "mxl": mxl_paths, "output": output_dir, "tabs": "\n\n".join(tabs)}
 
@@ -140,6 +141,22 @@ def process_audio(track: Track, db: Session) -> dict[str, Any]:
     return result
 
 
-def format_tabs(score: music21.stream.Score) -> str:
-    notes = [element for element in score.flatten().notes if hasattr(element, "pitch")]
-    return " ".join(f"{max(0, note.pitch.midi - 40):02d}" for note in notes)
+def format_tabs(score: music21.stream.Score, bass: bool = False) -> str:
+    """Tablatura ASCII por corda/casa a partir das notas (incl. acordes) do score."""
+    notes: list[Note] = []
+    for element in score.flatten().notes:
+        pitches = getattr(element, "pitches", None) or [element.pitch]
+        for pitch in pitches:
+            notes.append(
+                Note(
+                    pitch_midi=pitch.midi,
+                    start_beats=float(element.offset),
+                    duration_beats=float(element.duration.quarterLength or 1.0),
+                )
+            )
+    if not notes:
+        return "(sem notas transcritas)"
+    try:
+        return generate_tablature(notes, tuning=BASS_TUNING if bass else GUITAR_TUNING)
+    except TablatureError as exc:
+        return f"(tablatura não gerada: {exc})"
