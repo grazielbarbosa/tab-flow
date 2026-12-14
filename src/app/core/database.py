@@ -30,6 +30,7 @@ _ADDED_COLUMNS = {
     "artist": "VARCHAR",
     "musical_key": "VARCHAR",
     "cifra_sections": "JSON",
+    "upload_state": "JSON",
 }
 
 
