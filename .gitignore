@@ -1,17 +1,31 @@
+# Segredos e ambiente
 .env
 .env.*
 !.env.example
+!src/.env.example
 client_secret.json
 src/client_secret.json
+**/google_credentials.json
+**/token.json
+
+# Artefatos de execução (áudio, stems, MIDI, saídas e banco local).
+# Só o .gitkeep entra no versionamento.
 src/storage/*
 !src/storage/.gitkeep
-!src/storage/raw/
-!src/storage/stems/
-!src/storage/midi/
-!src/storage/output/
-!src/storage/**/.gitkeep
-**/__pycache__/
-*.py[cod]
 *.db
 *.sqlite
 *.sqlite3
+
+# Python
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Testes e ferramentas
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
