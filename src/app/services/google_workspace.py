@@ -14,6 +14,15 @@ tentativa criaria um Google Doc novo e reenviaria os .mxl. Para evitar:
 
 Registros antigos (sem ``upload_state``) são aproveitados: o document_id é
 extraído de ``google_doc_url`` e a lista antiga de URLs é mantida.
+
+Regeneração após edição manual das seções (issue #18): quando
+``upload_state["doc_regeneration_pending"]`` está ligado, o corpo do Doc
+existente é **substituído** (``deleteContentRange`` + inserção do texto
+novo com formatação, no mesmo ``batchUpdate``) em vez de anexado, e a
+flag é limpa. Marcações de solo editadas em
+``cifra_sections["solo_markers"]`` são somadas às detectadas pelo
+pipeline de áudio (``result["solo_markers"]``); em conflito na mesma
+posição da sequência, a manual vence.
 """
 
 from __future__ import annotations
@@ -106,16 +115,65 @@ def _persist(track: "Track", db: "Session", state: dict[str, Any]) -> None:
     db.commit()
 
 
+def _normalize_markers(markers: Any) -> list[dict[str, Any]]:
+    """Normaliza solo_markers (dict/lista de dicts/tuplas) p/ lista de dicts."""
+    if not markers:
+        return []
+    items = markers.items() if isinstance(markers, dict) else markers
+    normalized: list[dict[str, Any]] = []
+    for item in items:
+        if isinstance(item, dict):
+            index = item.get("insertion_index", 0)
+            label = item.get("label") or "[Solo]"
+        else:
+            index, label = item
+            if isinstance(label, (list, tuple)):
+                normalized.extend(
+                    {"insertion_index": int(index), "label": str(one)}
+                    for one in label
+                )
+                continue
+        normalized.append({"insertion_index": int(index), "label": str(label)})
+    return normalized
+
+
+def _merged_solo_markers(track: "Track", result: dict) -> list[dict[str, Any]]:
+    """Marcações manuais (cifra_sections) + automáticas (result).
+
+    Em conflito na mesma posição da sequência, a manual vence: as
+    automáticas daquela posição são descartadas. Duplicatas exatas
+    (mesma posição e rótulo) entram uma vez só.
+    """
+    manual = _normalize_markers((track.cifra_sections or {}).get("solo_markers"))
+    manual_positions = {marker["insertion_index"] for marker in manual}
+    automatic = [
+        marker
+        for marker in _normalize_markers(result.get("solo_markers"))
+        if marker["insertion_index"] not in manual_positions
+    ]
+    merged: list[dict[str, Any]] = []
+    seen: set[tuple[int, str]] = set()
+    for marker in manual + automatic:
+        key = (marker["insertion_index"], marker["label"])
+        if key not in seen:
+            seen.add(key)
+            merged.append(marker)
+    merged.sort(key=lambda marker: marker["insertion_index"])
+    return merged
+
+
 def _built_document(track: "Track", result: dict):
     return build_document(
         artist=track.artist,
         title=track.title or track.video_id,
-        musical_key=track.musical_key,
+        # Seções já transpostas p/ o tom de execução (#15): o cabeçalho
+        # acompanha; sem tom de execução, vale o original.
+        musical_key=getattr(track, "execution_key", None) or track.musical_key,
         youtube_url=track.youtube_url,
         bpm=track.bpm,
         cifra_sections=track.cifra_sections,
         tabs=result.get("tabs"),
-        solo_markers=result.get("solo_markers"),
+        solo_markers=_merged_solo_markers(track, result),
     )
 
 
@@ -130,6 +188,87 @@ def _existing_document_text(docs: Any, document_id: str) -> str:
     return "".join(parts)
 
 
+def _document_end_index(docs: Any, document_id: str) -> int:
+    """Maior endIndex do corpo (índices do Docs API são 1-based).
+
+    O último caractere é a quebra de linha final do segmento, que não
+    pode ser apagada; quem substitui apaga até ``end_index - 1``.
+    """
+    document = docs.documents().get(documentId=document_id).execute()
+    end_index = 1
+    for element in document.get("body", {}).get("content", []):
+        if isinstance(element, dict) and isinstance(element.get("endIndex"), int):
+            end_index = max(end_index, element["endIndex"])
+    return end_index
+
+
+def _formatting_requests(built: Any, text: str) -> list[dict]:
+    """Fonte monoespaçada no texto todo + negrito em título/acordes."""
+    requests: list[dict] = [
+        {
+            "updateTextStyle": {
+                "range": {"startIndex": 1, "endIndex": 1 + len(text)},
+                "textStyle": {"weightedFontFamily": {"fontFamily": built.font_family}},
+                "fields": "weightedFontFamily",
+            }
+        }
+    ]
+    bold_ranges = list(built.bold_ranges)
+    if built.title_range:
+        bold_ranges.append(built.title_range)
+    for bold in bold_ranges:
+        if bold.end > len(text):
+            continue  # intervalo além do texto inserido (defensivo)
+        requests.append(
+            {
+                "updateTextStyle": {
+                    "range": {"startIndex": 1 + bold.start, "endIndex": 1 + bold.end},
+                    "textStyle": {"bold": True},
+                    "fields": "bold",
+                }
+            }
+        )
+    return requests
+
+
+def _replace_document_content(
+    track: "Track", result: dict, db: "Session", docs: Any, state: dict, document_id: str
+) -> None:
+    """Substitui o corpo do Doc pelo texto atual (issue #18).
+
+    Idempotente entre retries: se o Doc já contém exatamente o texto
+    novo (falha entre o batchUpdate e persistir a flag), só limpa a
+    pendência. Apagar + inserir + formatar vão num único batchUpdate.
+    """
+    built = _built_document(track, result)
+    document_text = built.text
+    existing = _existing_document_text(docs, document_id)
+    if existing.strip() != document_text.strip():
+        # A quebra final do segmento sobrevive ao delete; inserir sem a
+        # quebra final do texto novo evita uma linha em branco extra.
+        insert_text = document_text[:-1] if document_text.endswith("\n") else document_text
+        requests: list[dict] = []
+        end_index = _document_end_index(docs, document_id)
+        if end_index > 2:  # há conteúdo além da quebra final
+            requests.append(
+                {
+                    "deleteContentRange": {
+                        "range": {"startIndex": 1, "endIndex": end_index - 1}
+                    }
+                }
+            )
+        requests.append(
+            {"insertText": {"location": {"index": 1}, "text": insert_text}}
+        )
+        requests.extend(_formatting_requests(built, insert_text))
+        docs.documents().batchUpdate(
+            documentId=document_id, body={"requests": requests}
+        ).execute()
+    state["doc_regeneration_pending"] = False
+    state["doc_content_inserted"] = True
+    _persist(track, db, state)
+
+
 def _ensure_document(track: "Track", result: dict, db: "Session", docs: Any, state: dict) -> str:
     document_id = state.get("document_id")
     if not document_id:
@@ -140,6 +279,11 @@ def _ensure_document(track: "Track", result: dict, db: "Session", docs: Any, sta
         state["document_id"] = document_id
         state["doc_content_inserted"] = False
         _persist(track, db, state)  # antes de qualquer outra chamada externa
+
+    if state.get("doc_regeneration_pending"):
+        # Edição manual das seções (#18): substituir, nunca anexar.
+        _replace_document_content(track, result, db, docs, state, document_id)
+        return document_id
 
     if not state.get("doc_content_inserted"):
         built = _built_document(track, result)
@@ -152,34 +296,9 @@ def _ensure_document(track: "Track", result: dict, db: "Session", docs: Any, sta
             _persist(track, db, state)
         else:
             requests: list[dict] = [
-                {"insertText": {"endOfSegmentLocation": {}, "text": document_text}},
-                {
-                    "updateTextStyle": {
-                        "range": {"startIndex": 1, "endIndex": 1 + len(document_text)},
-                        "textStyle": {
-                            "weightedFontFamily": {"fontFamily": built.font_family}
-                        },
-                        "fields": "weightedFontFamily",
-                    }
-                },
+                {"insertText": {"endOfSegmentLocation": {}, "text": document_text}}
             ]
-            # Índices do Docs API são 1-based no corpo do documento.
-            bold_ranges = list(built.bold_ranges)
-            if built.title_range:
-                bold_ranges.append(built.title_range)
-            for bold in bold_ranges:
-                requests.append(
-                    {
-                        "updateTextStyle": {
-                            "range": {
-                                "startIndex": 1 + bold.start,
-                                "endIndex": 1 + bold.end,
-                            },
-                            "textStyle": {"bold": True},
-                            "fields": "bold",
-                        }
-                    }
-                )
+            requests.extend(_formatting_requests(built, document_text))
             docs.documents().batchUpdate(
                 documentId=document_id, body={"requests": requests}
             ).execute()
