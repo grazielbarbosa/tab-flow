@@ -1,6 +1,11 @@
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from app.services.google_workspace import build_oauth_flow, exchange_google_code
+from app.services.google_workspace import (
+    build_oauth_flow,
+    disconnect_google,
+    exchange_google_code,
+    google_auth_status,
+)
 
 router = APIRouter()
 
@@ -23,3 +28,15 @@ def google_callback(request: Request, code: str = Query(...), state: str = Query
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Google OAuth failed") from exc
     return {"authenticated": credentials.valid}
+
+
+@router.get("/google/status")
+def google_status():
+    """Se há token salvo (sem expor o token)."""
+    return google_auth_status()
+
+
+@router.delete("/google")
+def google_disconnect():
+    """Revoga no Google e apaga o token local."""
+    return disconnect_google()
