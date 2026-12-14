@@ -1,27 +1,54 @@
-import json
-from pathlib import Path
+"""Integração com Google Docs/Drive com publicação idempotente (issue #10).
 
-from google.auth.transport.requests import Request
-from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import Flow
-from sqlalchemy.orm import Session
+O retry do Celery repete o pipeline inteiro; sem estado parcial, cada
+tentativa criaria um Google Doc novo e reenviaria os .mxl. Para evitar:
+
+- o ``document_id`` é persistido em ``Track.upload_state`` (e a URL em
+  ``google_doc_url``) imediatamente após a criação do Doc;
+- a inserção do conteúdo é marcada (``doc_content_inserted``) e, antes de
+  inserir, o conteúdo atual do Doc é conferido — se o texto já estiver lá
+  (falha entre inserir e persistir a flag), não duplica;
+- cada upload .mxl concluído é persistido (nome -> id/URL) e pulado no
+  retry; ``google_drive_mxl_url`` continua sendo a lista JSON de URLs,
+  atualizada a cada upload, para compatibilidade com registros antigos.
+
+Registros antigos (sem ``upload_state``) são aproveitados: o document_id é
+extraído de ``google_doc_url`` e a lista antiga de URLs é mantida.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Callable
 
 from app.core.config import settings
-from app.models.track import Track, TrackStatus
+from app.models.track import TrackStatus
+
+if TYPE_CHECKING:  # pragma: no cover
+    from google.oauth2.credentials import Credentials
+    from google_auth_oauthlib.flow import Flow
+    from sqlalchemy.orm import Session
+
+    from app.models.track import Track
 
 SCOPES = [
     "https://www.googleapis.com/auth/documents",
     "https://www.googleapis.com/auth/drive.file",
 ]
+DOC_URL_PATTERN = re.compile(r"docs\.google\.com/document/d/([^/]+)")
 
 
-def build_oauth_flow(state: str | None = None) -> Flow:
+def build_oauth_flow(state: str | None = None) -> "Flow":
+    from google_auth_oauthlib.flow import Flow
+
     flow = Flow.from_client_secrets_file(settings.google_client_secrets_file, SCOPES, state=state)
     flow.redirect_uri = settings.google_redirect_uri
     return flow
 
 
-def exchange_google_code(code: str, state: str | None = None) -> Credentials:
+def exchange_google_code(code: str, state: str | None = None) -> "Credentials":
     flow = build_oauth_flow(state)
     flow.fetch_token(code=code)
     credentials = flow.credentials
@@ -31,7 +58,10 @@ def exchange_google_code(code: str, state: str | None = None) -> Credentials:
     return credentials
 
 
-def get_google_credentials() -> Credentials:
+def get_google_credentials() -> "Credentials":
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+
     credentials_path = Path(settings.google_credentials_file)
     credentials = (
         Credentials.from_authorized_user_file(str(credentials_path), SCOPES)
@@ -46,47 +76,152 @@ def get_google_credentials() -> Credentials:
     return credentials
 
 
-def upload_results(track: Track, result: dict, db: Session) -> None:
-    from googleapiclient.discovery import build
-    from googleapiclient.http import MediaFileUpload
+def _upload_state(track: "Track") -> dict[str, Any]:
+    """Estado parcial da publicação, semeado a partir de registros antigos."""
+    state = dict(track.upload_state or {})
+    state.setdefault("mxl_uploads", {})
+    state.setdefault("doc_content_inserted", False)
+    if not state.get("document_id") and track.google_doc_url:
+        match = DOC_URL_PATTERN.search(track.google_doc_url)
+        if match:
+            state["document_id"] = match.group(1)
+    return state
 
-    track.status = TrackStatus.UPLOADING
+
+def _persist(track: "Track", db: "Session", state: dict[str, Any]) -> None:
+    """Grava o estado parcial e mantém os campos legados em sincronia."""
+    track.upload_state = state
+    if state.get("document_id"):
+        track.google_doc_url = (
+            f"https://docs.google.com/document/d/{state['document_id']}/edit"
+        )
+    urls = [
+        entry["url"]
+        for entry in state.get("mxl_uploads", {}).values()
+        if isinstance(entry, dict) and entry.get("url")
+    ]
+    if urls:
+        track.google_drive_mxl_url = json.dumps(urls)
     db.commit()
-    credentials = get_google_credentials()
-    docs = build("docs", "v1", credentials=credentials)
-    document = docs.documents().create(body={"title": track.title or track.video_id}).execute()
-    document_id = document["documentId"]
-    document_text = f"{track.title or track.video_id}\nBPM: {track.bpm or 'Unknown'}\n{result.get('tabs', '')}\n"
-    docs.documents().batchUpdate(
-        documentId=document_id,
-        body={
-            "requests": [
-                {"insertText": {"endOfSegmentLocation": {}, "text": document_text}},
-                {
-                    "updateTextStyle": {
-                        "range": {"startIndex": 1, "endIndex": 1 + len(document_text)},
-                        "textStyle": {"weightedFontFamily": {"fontFamily": "Courier New"}},
-                        "fields": "weightedFontFamily",
-                    }
-                },
-            ]
-        },
-    ).execute()
 
-    drive = build("drive", "v3", credentials=credentials)
-    drive_urls = []
-    for mxl_path in result["mxl"]:
+
+def _document_text(track: "Track", result: dict) -> str:
+    return f"{track.title or track.video_id}\nBPM: {track.bpm or 'Unknown'}\n{result.get('tabs', '')}\n"
+
+
+def _existing_document_text(docs: Any, document_id: str) -> str:
+    document = docs.documents().get(documentId=document_id).execute()
+    parts: list[str] = []
+    for element in document.get("body", {}).get("content", []):
+        for run in element.get("paragraph", {}).get("elements", []):
+            content = run.get("textRun", {}).get("content")
+            if content:
+                parts.append(content)
+    return "".join(parts)
+
+
+def _ensure_document(track: "Track", result: dict, db: "Session", docs: Any, state: dict) -> str:
+    document_id = state.get("document_id")
+    if not document_id:
+        document = docs.documents().create(
+            body={"title": track.title or track.video_id}
+        ).execute()
+        document_id = document["documentId"]
+        state["document_id"] = document_id
+        state["doc_content_inserted"] = False
+        _persist(track, db, state)  # antes de qualquer outra chamada externa
+
+    if not state.get("doc_content_inserted"):
+        document_text = _document_text(track, result)
+        # Falha entre inserir e persistir a flag: o texto já está no Doc.
+        if document_text.strip() and document_text.strip() in _existing_document_text(
+            docs, document_id
+        ):
+            state["doc_content_inserted"] = True
+            _persist(track, db, state)
+        else:
+            docs.documents().batchUpdate(
+                documentId=document_id,
+                body={
+                    "requests": [
+                        {"insertText": {"endOfSegmentLocation": {}, "text": document_text}},
+                        {
+                            "updateTextStyle": {
+                                "range": {
+                                    "startIndex": 1,
+                                    "endIndex": 1 + len(document_text),
+                                },
+                                "textStyle": {
+                                    "weightedFontFamily": {"fontFamily": "Courier New"}
+                                },
+                                "fields": "weightedFontFamily",
+                            }
+                        },
+                    ]
+                },
+            ).execute()
+            state["doc_content_inserted"] = True
+            _persist(track, db, state)
+    return document_id
+
+
+def _upload_mxl_files(
+    track: "Track",
+    result: dict,
+    db: "Session",
+    drive: Any,
+    state: dict,
+    media_upload_factory: Callable[[str], Any],
+) -> None:
+    uploads: dict[str, Any] = state.setdefault("mxl_uploads", {})
+    for mxl_path in result.get("mxl", []):
+        if mxl_path.name in uploads:
+            continue  # já enviado numa tentativa anterior
         uploaded = (
             drive.files()
             .create(
                 body={"name": mxl_path.name},
-                media_body=MediaFileUpload(str(mxl_path), mimetype="application/vnd.recordare.musicxml"),
+                media_body=media_upload_factory(str(mxl_path)),
                 fields="id,webViewLink",
             )
             .execute()
         )
-        if uploaded.get("webViewLink"):
-            drive_urls.append(uploaded["webViewLink"])
-    track.google_doc_url = f"https://docs.google.com/document/d/{document_id}/edit"
-    track.google_drive_mxl_url = json.dumps(drive_urls)
+        uploads[mxl_path.name] = {
+            "id": uploaded.get("id"),
+            "url": uploaded.get("webViewLink"),
+        }
+        _persist(track, db, state)  # cada upload persistido na hora
+
+
+def upload_results(
+    track: "Track",
+    result: dict,
+    db: "Session",
+    docs: Any | None = None,
+    drive: Any | None = None,
+    media_upload_factory: Callable[[str], Any] | None = None,
+) -> None:
+    """Publica Doc + .mxl de forma idempotente entre retries.
+
+    ``docs``/``drive``/``media_upload_factory`` são injetáveis para teste;
+    em produção são construídos a partir das credenciais OAuth.
+    """
+    if docs is None or drive is None or media_upload_factory is None:
+        from googleapiclient.discovery import build
+        from googleapiclient.http import MediaFileUpload
+
+        credentials = get_google_credentials()
+        docs = docs or build("docs", "v1", credentials=credentials)
+        drive = drive or build("drive", "v3", credentials=credentials)
+        media_upload_factory = media_upload_factory or (
+            lambda path: MediaFileUpload(
+                path, mimetype="application/vnd.recordare.musicxml"
+            )
+        )
+
+    track.status = TrackStatus.UPLOADING
     db.commit()
+    state = _upload_state(track)
+    _ensure_document(track, result, db, docs, state)
+    _upload_mxl_files(track, result, db, drive, state, media_upload_factory)
+    _persist(track, db, state)
