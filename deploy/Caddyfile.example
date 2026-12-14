@@ -1,0 +1,37 @@
+# Copie para deploy/Caddyfile (ou monte este arquivo) e defina DOMAIN no .env,
+# ex.: DOMAIN=tabflow.exemplo.com  ou  DOMAIN=meu-tabflow.duckdns.org
+# O Caddy obtém e renova o certificado Let's Encrypt automaticamente,
+# desde que o DNS aponte para a VM e as portas 80/443 estejam abertas.
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# A aplicação é de uso pessoal e não tem login próprio: NÃO a exponha
+	# aberta na internet, pois quem alcançar a URL poderá enfileirar
+	# processamentos e usar o token do Google já autorizado.
+	# Escolha UMA das proteções abaixo e descomente:
+	#
+	# 1) Senha (gere o hash com: caddy hash-password)
+	# basic_auth {
+	# 	usuario COLE_O_HASH_AQUI
+	# }
+	#
+	# 2) Só o seu IP (troque pelo IP público da sua casa; muda com o tempo)
+	# @nao_autorizado not remote_ip 203.0.113.10/32
+	# respond @nao_autorizado "Acesso negado" 403
+
+	reverse_proxy api:8000
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
