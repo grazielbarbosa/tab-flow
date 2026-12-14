@@ -65,10 +65,31 @@ def process_cifra(track: Track, db) -> None:
 
     cifra = fetch_cifra(track.cifra_url)
     parsed = parse_cifra_body(cifra.body)
+    # Tom de execução: transpõe as seções e sugere capotraste.
+    transposed_sections = None
+    if track.execution_key and cifra.key and track.execution_key != cifra.key:
+        from app.services.transposition import (
+            semitones_between,
+            suggest_capo,
+            transpose_sections,
+        )
+
+        semitones = semitones_between(cifra.key, track.execution_key)
+        if semitones:
+            transposed_sections = transpose_sections(
+                _sections_payload(parsed, cifra), semitones, track.execution_key
+            )
+            suggestions = suggest_capo(cifra.key, track.execution_key)
+            track.capo = suggestions[0].capo if suggestions else None
     track.artist = track.artist or cifra.artist
     track.title = track.title or cifra.title
     track.musical_key = cifra.key
-    track.cifra_sections = {
+    track.cifra_sections = transposed_sections or _sections_payload(parsed, cifra)
+    db.commit()
+
+
+def _sections_payload(parsed, cifra) -> dict:
+    return {
         "sections": [
             {
                 "name": section.name,
@@ -93,4 +114,3 @@ def process_cifra(track: Track, db) -> None:
             for c in cifra.chords
         ],
     }
-    db.commit()
