@@ -31,7 +31,9 @@ def process_track_pipeline(self, track_id: int):
         if track.youtube_url:
             result = process_audio(track, db)
             upload_results(track, result, db)
-        # Sem YouTube: termina com a cifra estruturada; o Doc é a issue #9.
+        elif track.cifra_url:
+            # Só cifra: gera o Doc estruturado sem áudio/tabs.
+            upload_results(track, {}, db)
         track.status = TrackStatus.COMPLETED
         track.error_message = None
         db.commit()
