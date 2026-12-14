@@ -33,6 +33,9 @@ class Track(Base):
     celery_task_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     cifra_sections: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     upload_state: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Análises do pipeline de áudio (#19 harmonia, #24 qualidade).
+    harmony_report: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    quality_report: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     status: Mapped[TrackStatus] = mapped_column(
         Enum(TrackStatus),
         default=TrackStatus.PENDING,

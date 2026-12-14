@@ -1,3 +1,4 @@
+import logging
 import shutil
 import subprocess
 from pathlib import Path
@@ -11,6 +12,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.track import Track, TrackStatus
 from app.services.tablature import BASS_TUNING, GUITAR_TUNING, Note, TablatureError, generate_tablature
+
+logger = logging.getLogger("tabflow.audio")
 
 
 class RetryableAudioError(RuntimeError):
@@ -107,6 +110,7 @@ def transcribe_stems(track: Track, raw_path: Path, stems_dir: Path, midi_dir: Pa
 
     mxl_paths: list[Path] = []
     tabs: list[str] = []
+    notes_by_stem: dict[str, list[dict[str, Any]]] = {}
     for midi_path in midi_paths:
         score = music21.converter.parse(str(midi_path))
         score.insert(0, music21.tempo.MetronomeMark(number=track.bpm))
@@ -115,8 +119,21 @@ def transcribe_stems(track: Track, raw_path: Path, stems_dir: Path, midi_dir: Pa
         mxl_paths.append(mxl_path)
         instrument = "Bass" if "bass" in midi_path.parts else "Guitar"
         tabs.append(f"{instrument} ({midi_path.stem})\n{format_tabs(score, bass=instrument == 'Bass')}")
+        stem_name = "bass" if instrument == "Bass" else "other"
+        notes_by_stem.setdefault(stem_name, []).extend(
+            _score_notes_in_seconds(score, track.bpm)
+        )
 
-    return {"raw": raw_path, "midi": midi_paths, "mxl": mxl_paths, "output": output_dir, "tabs": "\n\n".join(tabs)}
+    return {
+        "raw": raw_path,
+        "midi": midi_paths,
+        "mxl": mxl_paths,
+        "output": output_dir,
+        "tabs": "\n\n".join(tabs),
+        # Notas por stem em segundos: insumo da avaliação de qualidade
+        # (#24) sem precisar reler o MIDI. Não vai para o Doc.
+        "notes_by_stem": notes_by_stem,
+    }
 
 
 def process_audio(track: Track, db: Session) -> dict[str, Any]:
@@ -137,6 +154,11 @@ def process_audio(track: Track, db: Session) -> dict[str, Any]:
     track.status = TrackStatus.TRANSCRIBING
     db.commit()
     result = transcribe_stems(track, paths["raw"], paths["stems"], paths["midi"], paths["output"])
+    # Análises complementares (#8 solo, #19 harmonia, #24 qualidade):
+    # nenhuma derruba o pipeline — falha vira campo vazio/None + log.
+    attach_pipeline_analyses(track, result, paths)
+    track.harmony_report = result.get("harmony")
+    track.quality_report = result.get("quality")
     db.commit()
     return result
 
@@ -160,3 +182,194 @@ def format_tabs(score: music21.stream.Score, bass: bool = False) -> str:
         return generate_tablature(notes, tuning=BASS_TUNING if bass else GUITAR_TUNING)
     except TablatureError as exc:
         return f"(tablatura não gerada: {exc})"
+
+
+# ---------------------------------------------------------------------------
+# Análises complementares: solo (#8), harmonia (#19), qualidade (#24)
+# ---------------------------------------------------------------------------
+
+def _score_notes_in_seconds(score: Any, bpm: float | None) -> list[dict[str, Any]]:
+    """Notas do score music21 em segundos (offset em beats × 60/bpm).
+
+    O Basic Pitch gera MIDI sem andamento próprio; o pipeline já injeta
+    o BPM detectado no score, então beats -> segundos usa esse BPM.
+    Sem BPM válido, assume 120 (a qualidade fica aproximada, declarado
+    no relatório pela duração total).
+    """
+    seconds_per_beat = 60.0 / bpm if bpm and bpm > 0 else 0.5
+    notes: list[dict[str, Any]] = []
+    for element in score.flatten().notes:
+        pitches = getattr(element, "pitches", None) or [element.pitch]
+        start = float(element.offset) * seconds_per_beat
+        duration = float(element.duration.quarterLength or 0.0) * seconds_per_beat
+        for pitch in pitches:
+            notes.append(
+                {
+                    "pitch_midi": int(pitch.midi),
+                    "start_s": round(start, 4),
+                    "end_s": round(start + duration, 4),
+                }
+            )
+    return notes
+
+
+def _cifra_chords(cifra_sections: dict | None) -> list[str]:
+    """Acordes únicos da cifra (reusa o extrator dos diagramas, #20)."""
+    try:
+        from app.services.chord_diagrams import extract_unique_chords
+
+        return extract_unique_chords(cifra_sections)
+    except Exception:
+        chords: list[str] = []
+        for entry in (cifra_sections or {}).get("chords") or []:
+            name = entry.get("chord") if isinstance(entry, dict) else None
+            if name and name not in chords:
+                chords.append(str(name))
+        return chords
+
+
+def harmony_analysis(
+    raw_path: Path,
+    *,
+    cifra_sections: dict | None = None,
+    cifra_key: str | None = None,
+) -> dict[str, Any] | None:
+    """Tom/acordes do áudio × cifra (#19). ``None`` em qualquer falha.
+
+    Croma via librosa (import tardio): ``chroma_cqt`` no áudio bruto,
+    quadros transpostos para listas. A comparação usa o tom de
+    execução quando as seções já foram transpostas (#15) — quem chama
+    passa ``cifra_key`` já resolvido.
+    """
+    try:
+        import librosa as _librosa
+
+        from app.services.audio_harmony import (
+            aggregate_chroma,
+            compare_with_cifra,
+            detect_key,
+            estimate_chords,
+        )
+
+        audio, sample_rate = _librosa.load(str(raw_path), sr=22050, mono=True)
+        hop_length = 2048
+        chroma = _librosa.feature.chroma_cqt(
+            y=audio, sr=sample_rate, hop_length=hop_length
+        )
+        frames = [[float(v) for v in frame] for frame in chroma.T.tolist()]
+        if not frames:
+            return None
+        frame_duration = hop_length / float(sample_rate)
+        key_estimate = detect_key(aggregate_chroma(frames))
+        detected_chords = estimate_chords(frames, frame_duration)
+        report = compare_with_cifra(
+            key_estimate,
+            cifra_key,
+            detected_chords,
+            _cifra_chords(cifra_sections),
+        )
+        return {
+            "detected_key": key_estimate.key,
+            "detected_mode": key_estimate.mode,
+            "confidence": round(key_estimate.confidence, 3),
+            "alternative_key": (
+                key_estimate.alternative.key if key_estimate.alternative else None
+            ),
+            "cifra_key": cifra_key,
+            "key_match": report.key_match,
+            "related_key": report.related_key,
+            "transposition_semitones": report.transposition_semitones,
+            "missing_in_audio": list(report.missing_in_audio),
+            "extra_in_audio": list(report.extra_in_audio),
+            "divergences": list(report.divergences),
+            "observations": list(report.observations),
+            "text": report.text,
+            "chords": [
+                {"start": round(start, 2), "end": round(end, 2), "chord": chord}
+                for start, end, chord in detected_chords
+            ],
+        }
+    except Exception:
+        logger.exception("Análise de harmonia falhou para %s; seguindo sem.", raw_path)
+        return None
+
+
+def quality_analysis(
+    notes_by_stem: dict[str, list[dict[str, Any]]] | None,
+    *,
+    audio_duration_s: float | None = None,
+) -> dict[str, Any] | None:
+    """Score de qualidade por stem (#24). ``None`` em qualquer falha.
+
+    Baixo e guitarra/"other" avaliados separados (alcances distintos);
+    ``score`` geral é o menor dos stems — o elo fraco manda na revisão.
+    Sem linha do tempo de acordes alinhada, o encaixe harmônico fica
+    de fora (calibração/alinhamento são da validação #6).
+    """
+    try:
+        from app.services.transcription_quality import (
+            BASS_RANGE,
+            GUITAR_RANGE,
+            QualityThresholds,
+            evaluate_transcription,
+        )
+
+        stems: dict[str, Any] = {}
+        for stem, notes in (notes_by_stem or {}).items():
+            thresholds = QualityThresholds(
+                instrument_range=BASS_RANGE if stem == "bass" else GUITAR_RANGE
+            )
+            report = evaluate_transcription(
+                notes,
+                audio_duration_s=audio_duration_s,
+                thresholds=thresholds,
+            )
+            stems[stem] = {**report.to_dict(), "summary": report.summary()}
+        if not stems:
+            return None
+        worst = min(stems.values(), key=lambda item: item["score"])
+        return {
+            "score": worst["score"],
+            "band": worst["band"],
+            "stems": stems,
+        }
+    except Exception:
+        logger.exception("Avaliação de qualidade falhou; seguindo sem.")
+        return None
+
+
+def _audio_duration_seconds(raw_path: Path) -> float | None:
+    try:
+        import librosa as _librosa
+
+        return float(_librosa.get_duration(path=str(raw_path)))
+    except Exception:
+        return None
+
+
+def attach_pipeline_analyses(
+    track: Track, result: dict[str, Any], paths: dict[str, Path]
+) -> dict[str, Any]:
+    """Preenche solo_markers/harmony/quality no result, sem derrubar."""
+    # #8 — solo pelo stem vocal (attach já é tolerante a falha).
+    try:
+        from app.services.solo_pipeline import attach_solo_markers
+
+        attach_solo_markers(
+            result, paths["stems"] / "vocals.wav", track.cifra_sections
+        )
+    except Exception:
+        logger.exception("Detecção de solo indisponível; seguindo sem marcações.")
+        result.setdefault("solo_markers", [])
+    # #19 — harmonia do áudio bruto × cifra (tom de execução se houver).
+    result["harmony"] = harmony_analysis(
+        paths["raw"],
+        cifra_sections=track.cifra_sections,
+        cifra_key=track.execution_key or track.musical_key,
+    )
+    # #24 — qualidade das notas transcritas por stem.
+    result["quality"] = quality_analysis(
+        result.get("notes_by_stem"),
+        audio_duration_s=_audio_duration_seconds(paths["raw"]),
+    )
+    return result

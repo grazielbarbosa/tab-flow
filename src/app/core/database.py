@@ -33,6 +33,9 @@ _ADDED_COLUMNS = {
     "upload_state": "JSON",
     "execution_key": "VARCHAR",
     "capo": "INTEGER",
+    "celery_task_id": "VARCHAR",
+    "harmony_report": "JSON",
+    "quality_report": "JSON",
 }
 
 
