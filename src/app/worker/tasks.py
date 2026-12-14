@@ -247,3 +247,72 @@ def _sections_payload(parsed, cifra) -> dict:
             for c in cifra.chords
         ],
     }
+
+
+@celery_app.task(bind=True, max_retries=5, name="app.worker.tasks.regenerate_doc")
+def regenerate_doc(self, track_id: int):
+    """Regenera o Doc após edição manual das seções (issue #18).
+
+    Disparada pelo PUT /api/tracks/{id}/sections quando
+    ``mark_doc_for_regeneration`` está ligado. Não baixa cifra nem
+    reprocessa áudio: ``upload_results(track, {}, db)`` substitui o
+    conteúdo do Doc existente (flag ``doc_regeneration_pending``, ver
+    google_workspace) ou cria o Doc se ainda não houver. Limite
+    conhecido: as tabs do pipeline não são persistidas, então o Doc
+    regenerado sai sem a seção [Tablatura] — reprocessar a partir de
+    ``audio`` (#22) regenera as tabs.
+    """
+    with correlation(track_id=track_id, task_id=self.request.id):
+        return _run_regenerate_doc(self, track_id)
+
+
+def _run_regenerate_doc(self, track_id: int):
+    from app.services.google_workspace import upload_results
+
+    db = SessionLocal()
+    track = db.get(Track, track_id)
+    if not track:
+        db.close()
+        raise ValueError(f"Track {track_id} not found")
+    try:
+        if _is_cancelled(db, track):
+            logger.info("track %s cancelada; Doc não regenerado", track.id)
+            return
+        if self.request.id:
+            track.celery_task_id = self.request.id
+            db.commit()
+        logger.info("regeneração do Doc iniciada")
+        with stage_timer("publicacao"):
+            # Marca UPLOADING e substitui o conteúdo do Doc (ou cria).
+            upload_results(track, {}, db)
+        if _is_cancelled(db, track):
+            # Cancelou durante a publicação: o Doc pode já ter sido
+            # atualizado (efeito externo não desfaz), mas o status
+            # permanece CANCELLED.
+            logger.info("track %s cancelada durante a regeneração", track.id)
+            return
+        # upload_results deixa UPLOADING; restaurar o estado terminal.
+        track.status = TrackStatus.COMPLETED
+        track.error_message = None
+        db.commit()
+        record_status(track.status)
+        logger.info("Doc regenerado")
+    except HttpError as exc:
+        db.rollback()
+        if _is_cancelled(db, track):
+            logger.info("track %s cancelada; sem retry: %s", track.id, exc)
+            return
+        logger.warning(
+            "falha temporária ao regenerar o Doc, reagendando retry",
+            extra={"stage": "publicacao", "attempt": self.request.retries + 1},
+        )
+        try:
+            raise self.retry(exc=exc, countdown=2 ** self.request.retries)
+        except MaxRetriesExceededError:
+            if _mark_failed(db, track, exc, after_retries=True, stage_name="publicacao"):
+                raise
+    except Exception as exc:
+        if _mark_failed(db, track, exc, stage_name="publicacao"):
+            raise
+    finally:
+        db.close()
