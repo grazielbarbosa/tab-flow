@@ -1,81 +1,39 @@
 """Entrada manual de cifra (alternativa sem scraping, #27).
 
-SQLite em memória de verdade (modelo + migração leve entregues) e fakes
-para Celery/Google/áudio: nenhuma chamada a broker, rede ou Google.
+SQLite em memória de verdade (modelo + migração leve entregues) e fake
+para o Celery via monkeypatch: nenhuma chamada a broker, rede ou Google.
+Sem stubs de módulo: reimportar `app.models.track` sob stub duplicava a
+classe no metadata do SQLAlchemy e quebrava testes posteriores.
 """
 
-import sys
 import types
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.api import jobs, routes
+from app.core.database import Base
+from app.models import setlist as _setlist_models  # noqa: F401  (registra tabelas)
+from app.models.track import Track, TrackStatus
+from app.worker import tasks
 
 
-def _install_stubs():
-    # Config mínima: banco em memória, sem depender de .env.
-    config = types.ModuleType("app.core.config")
-    config.settings = types.SimpleNamespace(
-        database_url="sqlite://", storage_root="/tmp/tabflow-test"
-    )
-    sys.modules.setdefault("app.core.config", config)
+class FakeCelery:
+    def __init__(self):
+        self.sent = []
 
-    # Celery fake: registra send_task e devolve a função sem decorar.
-    celery_app_module = types.ModuleType("app.worker.celery_app")
-
-    class FakeCelery:
-        def __init__(self):
-            self.sent = []
-
-        def send_task(self, name, args=None, kwargs=None):
-            self.sent.append((name, args, kwargs))
-            return types.SimpleNamespace(id=f"task-{len(self.sent)}")
-
-        def task(self, *_args, **_kwargs):
-            def decorator(func):
-                return func
-
-            return decorator
-
-    celery_app_module.celery_app = FakeCelery()
-    sys.modules["app.worker.celery_app"] = celery_app_module
-
-    celery = types.ModuleType("celery")
-    celery_exceptions = types.ModuleType("celery.exceptions")
-
-    class MaxRetriesExceededError(Exception):
-        pass
-
-    celery_exceptions.MaxRetriesExceededError = MaxRetriesExceededError
-    celery.exceptions = celery_exceptions
-    sys.modules.setdefault("celery", celery)
-    sys.modules.setdefault("celery.exceptions", celery_exceptions)
-
-    google_errors = types.ModuleType("googleapiclient.errors")
-
-    class HttpError(Exception):
-        pass
-
-    google_errors.HttpError = HttpError
-    googleapiclient = types.ModuleType("googleapiclient")
-    googleapiclient.errors = google_errors
-    sys.modules.setdefault("googleapiclient", googleapiclient)
-    sys.modules.setdefault("googleapiclient.errors", google_errors)
-
-    audio = types.ModuleType("app.services.audio_processor")
-
-    class RetryableAudioError(RuntimeError):
-        pass
-
-    audio.RetryableAudioError = RetryableAudioError
-    sys.modules.setdefault("app.services.audio_processor", audio)
+    def send_task(self, name, args=None, kwargs=None):
+        self.sent.append((name, args, kwargs))
+        return types.SimpleNamespace(id=f"task-{len(self.sent)}")
 
 
-_install_stubs()
+@pytest.fixture(autouse=True)
+def _fake_celery(monkeypatch):
+    monkeypatch.setattr(routes, "celery_app", FakeCelery())
 
-from app.api import jobs, routes  # noqa: E402
-from app.core.database import Base, SessionLocal, engine, ensure_schema  # noqa: E402
-from app.models.track import Track, TrackStatus  # noqa: E402
-from app.worker import tasks  # noqa: E402
 
 CIFRA = """Tom: C
 
@@ -95,9 +53,13 @@ Canta comigo agora
 
 @pytest.fixture()
 def db():
-    Base.metadata.drop_all(bind=engine)
-    ensure_schema()
-    session = SessionLocal()
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine, autoflush=False, autocommit=False)()
     yield session
     session.close()
 
