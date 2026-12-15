@@ -1,21 +1,24 @@
 # Dependências leves para rodar os testes (CI e desenvolvimento).
 #
-# Derivado da cadeia de imports real de src/tests:
-#   tests/test_routes.py -> app.api.routes
-#     -> fastapi, pydantic, sqlalchemy
-#     -> app.core.database -> app.core.config -> pydantic-settings
-#     -> app.models.track -> sqlalchemy
-#     -> app.worker.celery_app -> celery (broker Redis)
+# Derivado da cadeia de imports real de src/tests (validado rodando a
+# suíte inteira só com este arquivo, issue #11):
+#   app.main / app.api.* -> fastapi, pydantic, sqlalchemy, itsdangerous
+#     (SessionMiddleware), python-multipart (upload de áudio)
+#   app.core.config -> pydantic-settings
+#   app.worker.celery_app -> celery (broker Redis)
+#   app.worker.tasks -> googleapiclient.errors
+#   app.api.auth -> google-auth-oauthlib / google-auth-httplib2
+#   app.services.audio_processor -> numpy (librosa/music21 são stubados
+#     em tests/conftest.py só quando ausentes)
 #
-# Fora daqui de propósito (pesadas e/ou não importadas pelos testes):
-# demucs, basic-pitch, librosa, music21, yt-dlp, google-*,
-# uvicorn, alembic, python-multipart, itsdangerous.
-# Quando um teste novo importar um módulo que puxe alguma delas, adicionar
-# aqui apenas o necessário — ou marcar o teste como integração e rodá-lo
-# fora do CI leve. Ver NOTAS.md na raiz do repositório (plano de pinagem).
+# Fora daqui de propósito (pesadas): demucs, basic-pitch, librosa,
+# music21, yt-dlp, uvicorn, alembic. Quando um teste novo importar um
+# módulo que puxe alguma delas, adicionar aqui apenas o necessário — ou
+# marcar o teste como integração e rodá-lo fora do CI leve.
+# Ver docs/dependencias.md (plano de pinagem).
 #
 # Faixas compatíveis em vez de pin exato: o pin reproduzível vem do lock
-# gerado e validado conforme o plano em NOTAS.md.
+# gerado e validado conforme o plano em docs/dependencias.md.
 pytest>=8,<9
 fastapi>=0.115,<1
 pydantic>=2,<3
@@ -23,3 +26,9 @@ pydantic-settings>=2,<3
 sqlalchemy>=2,<3
 celery[redis]>=5.4,<6
 httpx>=0.27,<1
+itsdangerous>=2,<3
+python-multipart>=0.0.9,<1
+google-api-python-client>=2,<3
+google-auth-oauthlib>=1,<2
+google-auth-httplib2>=0.2,<1
+numpy>=1.26,<3

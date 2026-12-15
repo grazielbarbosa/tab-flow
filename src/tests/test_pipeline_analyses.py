@@ -60,9 +60,21 @@ def _install_stubs():
     sys.modules.setdefault("app.services.tablature", tablature)
 
 
+# Snapshot de sys.modules: os stubs acima valem só para importar o módulo
+# sob teste; restaurar depois evita poluir a coleta dos demais testes
+# (ex.: stub de fastapi quebrando `from fastapi import FastAPI` alheio).
+_saved_modules = dict(sys.modules)
+
 _install_stubs()
+sys.modules.pop("app.services.audio_processor", None)  # reimporta sob os stubs
 
 from app.services import audio_processor  # noqa: E402
+
+for _name in list(sys.modules):
+    if _name not in _saved_modules:
+        del sys.modules[_name]
+sys.modules.update(_saved_modules)
+del _saved_modules
 
 
 def _write_wav(path: Path, segments, sample_rate=8000):

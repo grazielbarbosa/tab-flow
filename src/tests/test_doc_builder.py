@@ -61,8 +61,8 @@ def test_repeticao_vira_so_marcacao():
     doc = build()
     assert doc.text.count("Refrão inventado de teste") == 1
     assert doc.text.count("[Refrão]") == 2
-    # A repetição é a última marcação, sem linhas depois dela.
-    assert doc.text.rstrip().endswith("[Refrão]")
+    # A repetição é a última marcação de seção (diagramas de acorde vêm depois).
+    assert doc.text.rindex("[Refrão]") > doc.text.rindex("Refrão inventado de teste")
 
 
 def test_negrito_nos_acordes_conferindo_intervalos():
