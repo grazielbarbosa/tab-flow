@@ -42,19 +42,20 @@ def _install_stubs():
     sys.modules["app.models.track"] = track_mod
 
 
-# Carrega o módulo com stubs e restaura sys.modules para não afetar
-# os demais testes do repo que importam os pacotes reais.
-_saved = {name: sys.modules.get(name) for name in
-          ("app", "app.core", "app.core.config", "app.models",
-           "app.models.track", "app.services", "app.services.google_workspace")}
+# Snapshot de sys.modules: os stubs valem só para importar o módulo sob
+# teste; restaurar depois evita poluir a coleta dos demais testes
+# (ex.: stub de fastapi quebrando `from fastapi import FastAPI` alheio).
+_saved_modules = dict(sys.modules)
+
 _install_stubs()
+sys.modules.pop("app.services.google_workspace", None)  # reimporta sob os stubs
 from app.services.google_workspace import upload_results  # noqa: E402
 
-for _name, _module in _saved.items():
-    if _module is None:
-        sys.modules.pop(_name, None)
-    else:
-        sys.modules[_name] = _module
+for _name in list(sys.modules):
+    if _name not in _saved_modules:
+        del sys.modules[_name]
+sys.modules.update(_saved_modules)
+del _saved_modules
 
 
 class FakeRequest:
@@ -136,12 +137,19 @@ class FakeDB:
 def make_track():
     return types.SimpleNamespace(
         title="Música Teste",
+        artist="Artista Teste",
         video_id="abc123",
         bpm=72.0,
         status=None,
         google_doc_url=None,
         google_drive_mxl_url=None,
         upload_state=None,
+        musical_key="C",
+        execution_key=None,
+        youtube_url=None,
+        cifra_sections=None,
+        tabs_text=None,
+        solo_markers=None,
     )
 
 
@@ -200,7 +208,10 @@ def test_texto_ja_inserido_sem_flag_nao_duplica():
 
 def test_registro_antigo_sem_upload_state_reutiliza_doc():
     track, docs, drive = make_track(), FakeDocs(), FakeDrive()
-    docs._text["doc-antigo"] = "Música Teste\nBPM: 72.0\nGuitar\ne|-03-|\n"
+    docs._text["doc-antigo"] = (
+        "Artista Teste - Música Teste\nTom: C\nBPM: 72\n\n"
+        "[Tablatura]\n\nGuitar\ne|-03-|\n"
+    )
     track.google_doc_url = "https://docs.google.com/document/d/doc-antigo/edit"
     run(track, docs, drive)
     assert docs.created == 0
