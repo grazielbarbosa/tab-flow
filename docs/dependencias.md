@@ -98,3 +98,25 @@ que nunca rodou. Plano, em ordem:
   escrita no repo); YAML conferido por parser e os testes leves rodados
   localmente com as dependências de `requirements-dev.txt`.
 - Nenhuma versão foi fixada em `requirements.txt` (ver plano acima).
+
+## Atualização 2026-12-15 (rotina diária, issue #11)
+
+- Os 16 `__pycache__/*.pyc` versionados foram removidos do repo.
+- A suíte inteira foi rodada só com `src/requirements-dev.txt` e **não**
+  passava: faltavam `itsdangerous`, `python-multipart`,
+  `google-api-python-client`, `google-auth-oauthlib`,
+  `google-auth-httplib2` e `numpy` (adicionados com faixas), e vários
+  testes poluíam `sys.modules` (stubs de fastapi/pydantic/sqlalchemy sem
+  restauração, reimport do modelo duplicando a classe no metadata,
+  fake de `google_workspace` vazando para testes posteriores) ou tinham
+  fakes desatualizados (`artist`/`musical_key`/`cifra_text`).
+- Corrigido o isolamento (snapshot/restauração de `sys.modules`,
+  reimport forçado sob os stubs, `tests/conftest.py` stubando só
+  librosa/music21 quando ausentes — stub de numpy quebra o pydantic) e
+  os fakes. Resultado local (Python 3.12; CI usa 3.11):
+  `compileall` ok e **286 testes passando**.
+- `pytest` saiu do `requirements.txt` de runtime (fica só no dev).
+- Continua pendente, só o dono do repo pode fazer (GitHub App sem
+  permissão `workflows`): mover `docs/ci-workflow.yml` para
+  `.github/workflows/ci.yml`. Só então o CI roda de verdade; a pinagem
+  exata segue o plano acima, validada em container junto da #6.
