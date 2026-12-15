@@ -210,10 +210,23 @@ def _install_stubs():
     return celery_app_mod.celery_app
 
 
+# Snapshot de sys.modules: os stubs acima valem só para importar o módulo
+# sob teste; restaurar depois evita poluir a coleta dos demais testes
+# (ex.: stub de fastapi quebrando `from fastapi import FastAPI` alheio).
+_saved_modules = dict(sys.modules)
+
 FAKE_CELERY = _install_stubs()
+for _m in ("app.api.sections", "app.worker.tasks"):
+    sys.modules.pop(_m, None)  # reimporta sob os stubs
 
 from app.api import sections  # noqa: E402
 from app.worker import tasks  # noqa: E402
+
+for _name in list(sys.modules):
+    if _name not in _saved_modules:
+        del sys.modules[_name]
+sys.modules.update(_saved_modules)
+del _saved_modules
 
 
 @pytest.fixture(autouse=True)
@@ -287,8 +300,16 @@ def _run_task(track, upload_results, fake_self=None):
     tasks.SessionLocal = lambda: db
     workspace = types.ModuleType("app.services.google_workspace")
     workspace.upload_results = upload_results
+    saved = sys.modules.get("app.services.google_workspace")
     sys.modules["app.services.google_workspace"] = workspace
-    tasks.regenerate_doc(fake_self or FakeSelf(), track.id)
+    try:
+        tasks.regenerate_doc(fake_self or FakeSelf(), track.id)
+    finally:
+        # Restaura para não poluir testes posteriores (solo/tabs).
+        if saved is None:
+            sys.modules.pop("app.services.google_workspace", None)
+        else:
+            sys.modules["app.services.google_workspace"] = saved
     return db
 
 
@@ -330,7 +351,7 @@ def test_task_erro_http_reagenda_retry():
     fake_self = FakeSelf(retries=1)
 
     def upload_results(t, result, db):
-        raise sys.modules["googleapiclient.errors"].HttpError("503 do Google")
+        raise tasks.HttpError("503 do Google")  # classe stub capturada no import
 
     with pytest.raises(_RetrySignal):
         _run_task(track, upload_results, fake_self)
