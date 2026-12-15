@@ -60,22 +60,20 @@ def _install_stubs():
     sys.modules["app.services.doc_builder"] = doc_builder
 
 
-_saved = {
-    name: sys.modules.get(name)
-    for name in (
-        "app", "app.core", "app.core.config", "app.models",
-        "app.models.track", "app.services", "app.services.doc_builder",
-        "app.services.google_workspace",
-    )
-}
+# Snapshot de sys.modules: os stubs valem só para importar o módulo sob
+# teste; restaurar depois evita poluir a coleta dos demais testes
+# (ex.: stub de fastapi quebrando `from fastapi import FastAPI` alheio).
+_saved_modules = dict(sys.modules)
+
 _install_stubs()
+sys.modules.pop("app.services.google_workspace", None)  # reimporta sob os stubs
 from app.services.google_workspace import _merged_solo_markers, upload_results  # noqa: E402
 
-for _name, _module in _saved.items():
-    if _module is None:
-        sys.modules.pop(_name, None)
-    else:
-        sys.modules[_name] = _module
+for _name in list(sys.modules):
+    if _name not in _saved_modules:
+        del sys.modules[_name]
+sys.modules.update(_saved_modules)
+del _saved_modules
 
 
 class FakeRequest:
