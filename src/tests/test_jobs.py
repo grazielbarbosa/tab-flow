@@ -96,22 +96,20 @@ def _install_stubs():
     return HTTPException, TrackStatus
 
 
-_saved = {
-    name: sys.modules.get(name)
-    for name in (
-        "fastapi", "pydantic", "sqlalchemy", "sqlalchemy.orm",
-        "app", "app.api", "app.api.jobs", "app.core", "app.core.database",
-        "app.models", "app.models.track", "app.worker", "app.worker.celery_app",
-    )
-}
+# Snapshot de sys.modules: os stubs valem só para importar o módulo sob
+# teste; restaurar depois evita poluir a coleta dos demais testes
+# (ex.: stub de fastapi quebrando `from fastapi import FastAPI` alheio).
+_saved_modules = dict(sys.modules)
+
 HTTPException, TrackStatus = _install_stubs()
+sys.modules.pop("app.api.jobs", None)  # reimporta sob os stubs
 from app.api.jobs import cancel_track, queue_overview, reprocess_track  # noqa: E402
 
-for _name, _module in _saved.items():
-    if _module is None:
-        sys.modules.pop(_name, None)
-    else:
-        sys.modules[_name] = _module
+for _name in list(sys.modules):
+    if _name not in _saved_modules:
+        del sys.modules[_name]
+sys.modules.update(_saved_modules)
+del _saved_modules
 
 
 class FakeControl:
@@ -164,6 +162,7 @@ def make_track(**overrides):
         id=1,
         status=TrackStatus.SEPARATING,
         cifra_url="https://www.cifraclub.com.br/artista/musica/",
+        cifra_text=None,
         youtube_url="https://www.youtube.com/watch?v=abcdefghijk",
         artist="Artista",
         title="Música",
