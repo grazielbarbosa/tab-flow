@@ -1,3 +1,4 @@
+import re
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -33,6 +34,85 @@ configure_logging()
 logger = get_logger("api")
 
 
+_REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
+# CSP compatível com o HTML atual (script/style inline em index.html):
+# 'unsafe-inline' só para script/style da própria origem; todo o resto
+# fechado em 'self', sem object/embed, sem frame de terceiros.
+_CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+# Swagger UI (/docs, /redoc) carrega assets do jsDelivr; CSP própria só
+# nessas rotas para não quebrar a documentação interativa local.
+_DOCS_CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "img-src 'self' data: https://fastapi.tiangolo.com; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none'"
+)
+_DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
+
+
+class SecurityHeadersMiddleware:
+    """Headers de segurança em toda resposta HTTP (ASGI puro).
+
+    Não sobrescreve header que o endpoint já definiu. ``Cache-Control:
+    no-store`` em ``/api`` e ``/health``: resposta de API/health não pode
+    ficar em cache de navegador/proxy (carrega estado e URLs do Google).
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path") or ""
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = message.setdefault("headers", [])
+                present = {name.lower() for name, _ in headers}
+                csp = (
+                    _DOCS_CONTENT_SECURITY_POLICY
+                    if path.startswith(_DOCS_PATHS)
+                    else _CONTENT_SECURITY_POLICY
+                )
+                additions = [
+                    (b"content-security-policy", csp.encode("latin-1")),
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"x-frame-options", b"DENY"),
+                    (b"referrer-policy", b"no-referrer"),
+                    (
+                        b"permissions-policy",
+                        b"camera=(), microphone=(), geolocation=(), payment=()",
+                    ),
+                ]
+                if path.startswith("/api") or path == "/health":
+                    additions.append((b"cache-control", b"no-store"))
+                for name, value in additions:
+                    if name not in present:
+                        headers.append((name, value))
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 class RequestIdMiddleware:
     """Middleware ASGI puro: request_id por request + log de acesso.
 
@@ -52,7 +132,15 @@ class RequestIdMiddleware:
             return
 
         headers = dict(scope.get("headers") or [])
-        request_id = headers.get(b"x-request-id", b"").decode("latin-1") or uuid.uuid4().hex
+        # X-Request-Id do cliente só é reaproveitado se for curto e sem
+        # caracteres de controle/espaço (vai para log e header de resposta);
+        # qualquer outra coisa é substituída por um id gerado aqui.
+        candidate = headers.get(b"x-request-id", b"").decode("latin-1")
+        request_id = (
+            candidate
+            if _REQUEST_ID_PATTERN.fullmatch(candidate)
+            else uuid.uuid4().hex
+        )
         status_code: int | None = None
 
         async def send_with_request_id(message):
@@ -101,7 +189,9 @@ app.add_middleware(
     SessionMiddleware,
     secret_key=settings.session_secret,
     https_only=settings.session_https_only,
+    same_site="lax",
 )
+app.add_middleware(SecurityHeadersMiddleware)
 # Último add_middleware = mais externo: request_id cobre também a sessão.
 app.add_middleware(RequestIdMiddleware)
 app.include_router(router, prefix="/api")

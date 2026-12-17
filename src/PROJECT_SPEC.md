@@ -104,13 +104,54 @@ deduplicadas em JSON, além do estado das etapas de cifra.
   implantação em OCI ARM Ampere A1. Credenciais fora da imagem, via
   secrets/`.env` (nunca versionadas).
 
-## 7. Fora de escopo (por ora)
+## 7. Segurança
+
+Revisão OWASP em 2026-12-17. Estado e regras permanentes:
+
+- **Sem autenticação por ora:** a API cria/cancela/reprocessa/edita/apaga
+  e revoga o Google sem login. Por isso o Compose local publica a porta
+  só em `127.0.0.1:8000` e a API **não deve ser exposta** (rede local ou
+  internet) antes de autenticação/proteção obrigatória — decisão
+  registrada em issue própria, ligada ao deploy OCI (#25), junto com
+  CSRF/TrustedHost. Rate limiting/cotas, pinagem de dependências,
+  container não-root, Redis com senha, Actions por SHA e
+  `/health`/`/docs` protegidos em produção também são issues próprias.
+- **`SESSION_SECRET` forte ou não sobe:** ausente, placeholder conhecido,
+  repetido ou com menos de 32 caracteres recusa a subida da API e do
+  worker. Exceção só explícita de teste local
+  (`ALLOW_INSECURE_SESSION_SECRET=true`), nunca em produção. Sessão com
+  `same_site="lax"`; o `state` do OAuth não volta no corpo da resposta e
+  é comparado com `secrets.compare_digest`.
+- **Headers em toda resposta:** CSP compatível com o HTML inline atual
+  (`frame-ancestors 'none'`, `object-src 'none'`), `nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  `Permissions-Policy` restritiva e `Cache-Control: no-store` em `/api`
+  e `/health`. `X-Request-Id` do cliente só é reaproveitado se curto e
+  sem caracteres de controle.
+- **Scraper confinado:** só HTTPS nos hosts permitidos, inclusive nos
+  redirects (máx. 5); sem userinfo, sem porta ≠ 443, sem segmentos
+  `../controle`; leitura limitada (página 5 MB, `robots.txt` 256 KB) e
+  URL final pós-redirect revalidada.
+- **Entrada com tetos:** `cifra_sections` (seções/linhas/acordes/
+  marcadores/tamanho total), itens e reorder de setlist, paginação da
+  lista de setlists e teto da lista de ativas da fila.
+- **Worker:** yt-dlp com `--no-playlist` e separador `--` antes da URL;
+  `video_id` vindo do banco é validado e todo caminho é confinado sob
+  `STORAGE_ROOT`; `apply_cleanup` exige `root` explícito.
+- **Logs/UI:** extras de log passam pela mesma redação de segredos da
+  mensagem; links externos da UI só viram `href` via `safeHttpUrl`
+  (http/https).
+- Mantido do desenho anterior: sem `shell=True`/`eval`/`pickle`, Celery
+  com serialização JSON, erros públicos genéricos, token Google com
+  permissão restrita, sem CORS e sem upload de arquivo do usuário.
+
+## 8. Fora de escopo (por ora)
 
 - Login/multiusuário e hospedagem pública.
 - API paga Music AI/Moises (ver Decisões).
 - Edição manual da cifra dentro do app; o documento final é o Google Doc.
 
-## 8. Histórico
+## 9. Histórico
 
 Este documento substitui a spec anterior, que descrevia apenas o pipeline de
 áudio (MIR → MusicXML/tabs → Google). O protótipo Next.js de cifra

@@ -2,7 +2,9 @@ import os
 from datetime import datetime, timedelta
 
 os.environ.setdefault("DATABASE_URL", "sqlite://")
-os.environ.setdefault("SESSION_SECRET", "test-only")
+os.environ.setdefault(
+    "SESSION_SECRET", "test-only-disposable-secret-0123456789abcdef"
+)
 
 import pytest
 from fastapi import FastAPI

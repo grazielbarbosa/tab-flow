@@ -1045,10 +1045,11 @@
     function renderLinks(track) {
       resultLinks.replaceChildren();
 
-      if (track.google_doc_url) {
+      const docUrl = safeHttpUrl(track.google_doc_url);
+      if (docUrl) {
         const docLink = document.createElement("a");
         docLink.className = "button-link doc-link";
-        docLink.href = track.google_doc_url;
+        docLink.href = docUrl;
         docLink.target = "_blank";
         docLink.rel = "noopener noreferrer";
         docLink.textContent = "Abrir no Google Docs";
@@ -1065,13 +1066,13 @@
         }
       }
 
-      driveUrls.forEach((url, index) => {
+      driveUrls.map(safeHttpUrl).filter(Boolean).forEach((url, index, urls) => {
         const link = document.createElement("a");
         link.className = "button-link secondary";
         link.href = url;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
-        link.textContent = driveUrls.length > 1 ? `MusicXML ${index + 1}` : "Abrir MusicXML";
+        link.textContent = urls.length > 1 ? `MusicXML ${index + 1}` : "Abrir MusicXML";
         resultLinks.append(link);
       });
     }

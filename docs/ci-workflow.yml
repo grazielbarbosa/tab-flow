@@ -26,7 +26,7 @@ jobs:
       # engine do SQLAlchemy e broker do Celery são preguiçosos.
       DATABASE_URL: sqlite:///./storage/ci.db
       REDIS_URL: redis://localhost:6379/0
-      SESSION_SECRET: ci-apenas-para-testes
+      SESSION_SECRET: ci-disposable-secret-0123456789abcdef
       PYTHONPATH: .
     steps:
       - uses: actions/checkout@v4
