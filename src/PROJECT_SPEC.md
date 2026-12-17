@@ -75,14 +75,19 @@ YouTube ──► yt-dlp ──► Demucs (stems) ──────────
 `PENDING → DOWNLOADING → SEPARATING → TRANSCRIBING → UPLOADING →
 COMPLETED | FAILED | CANCELLED`.
 
-| Etapa | Estado |
-|---|---|
-| Ingestão da cifra (scraper educado: cache 30d, intervalo ≥2s, teto 50/dia, robots) ou texto colado | implementado (#3) |
-| Parser/dedup | implementado (#4) |
-| Download (yt-dlp) / Separação (Demucs) / Transcrição (librosa, Basic Pitch, music21, tablatura corda/casa) | implementado (#7) |
-| Solo pelo stem vocal, marcações persistidas | implementado; calibração real pendente (#8) |
-| Harmonia estimada e score de qualidade | implementado; calibração pendente (#19, #24) |
-| Publicação: Doc estruturado + `.mxl` + PDF | implementado (#9, #21) |
+| Etapa | O que faz | Estado |
+|---|---|---|
+| Ingestão da cifra | scraping educado do Cifra Club (cache 30d, intervalo ≥2s, teto 50/dia, robots) ou texto colado; extração de artista/título/tom/corpo | implementado (#3); 403 é final e a alternativa é colar o texto |
+| Parser/dedup | seções deduplicadas, nomeação, backing vocal | implementado (#4) |
+| Download | yt-dlp extrai o áudio do YouTube para `storage/raw/{video_id}.wav` | implementado |
+| Separação | Demucs HTDemucs gera `bass/vocals/drums/other.wav` | implementado |
+| Análise/transcrição | librosa (BPM), Basic Pitch nos stems `bass`/`other` → MIDI, music21 → MusicXML e tablatura corda/casa | implementado (tab simplificada, #7) |
+| Detecção de solo | intervalos sem voz no stem vocal alinhados às seções, marcações persistidas | implementado (#8); calibração de limiares depende de validação de ouvido (#6) |
+| Harmonia e qualidade | tom/acordes/compasso estimados e score de qualidade da transcrição | implementado; calibração pendente (#19, #24) |
+| Publicação | Google Doc estruturado + upload dos `.mxl`; PDF local | implementado (#9/#21); publicação real depende de credenciais OAuth do usuário |
+
+Artefatos intermediários ficam em cache em disco (`storage/`) para não
+reprocessar nem repetir chamadas externas.
 
 ## 4. Modelo de dados
 
@@ -107,15 +112,23 @@ ordem e tom por item. Alembic 0001–0004 (`docs/migracoes.md`).
 ## 6. Stack, implantação e CI
 
 - Python 3.11, FastAPI/uvicorn, Celery + Redis, SQLAlchemy/Alembic
-  (SQLite); yt-dlp, Demucs, librosa, Basic Pitch, music21.
-- Docker Compose em `src/`; deploy OCI Always Free ARM em
-  `docs/deploy-oci.md` (Caddy/HTTPS, proteção antes de expor, backup).
-  Override alinhado ao compose real no PR #63 (mergeado 2026-12-17);
-  subir na OCI e validar ARM/HTTPS/restauração pendente (#25).
+  (SQLite). Python 3.11 é requisito do pipeline de áudio: o Basic Pitch
+  0.4 exige `tensorflow<2.15.1` em Linux, sem wheels para Python 3.12 —
+  em 3.12 o `pip install -r requirements.txt` não resolve (validado em
+  2026-12-17, issue #6). Não subir a versão do Python sem revalidar o
+  Basic Pitch.
+- Áudio: yt-dlp, Demucs, librosa, Basic Pitch, music21; `ffmpeg` e
+  `libsndfile1` no sistema.
+- Google: `google-api-python-client`, `google-auth-oauthlib`.
+- Docker Compose em `src/` (três serviços: `api`, `worker`, `redis`);
+  deploy OCI Always Free ARM em `docs/deploy-oci.md` (Caddy/HTTPS,
+  proteção antes de expor, backup). Override alinhado ao compose real
+  no PR #63 (mergeado 2026-12-17); subir na OCI e validar
+  ARM/HTTPS/restauração pendente (#25).
 - **CI ativo desde 2026-12-17:** `.github/workflows/ci.yml` roda
-  `compileall` + pytest (deps leves, Python 3.11) em push/PR para `main`;
-  primeiro run verde em 30s; issue #11 fechada.
-- Credenciais fora da imagem, nunca versionadas.
+  `compileall` + pytest (deps leves, Python 3.11) em push/PR para
+  `main`; primeiro run verde em 30s; issue #11 fechada.
+- Credenciais fora da imagem, via secrets/`.env`, nunca versionadas.
 
 ## 7. Segurança (OWASP)
 
@@ -186,5 +199,35 @@ autenticação na API: não expor na internet sem a proteção da #64.
 ## 9. Histórico
 
 Um arquivo por mudança em `docs/changes/`
-(`AAAA-MM-DD-nome-da-mudanca.md`). O protótipo Next.js não foi migrado
-como código; suas regras foram implementadas em Python.
+(`AAAA-MM-DD-nome-da-mudanca.md`). O protótipo Next.js de cifra
+deduplicada não foi migrado como código; suas regras de negócio (dedup,
+nomeação de seções, backing vocal, formato do Doc) foram implementadas
+em Python (#3, #4, #9).
+
+## 10. Validação com música real (2026-12-17, issue #6)
+
+Primeira execução ponta a ponta fora de testes sintéticos, com
+"Colossenses e Suas Linhas de Amor" (fhop music/Marco Telles, vídeo de
+495 s), em ambiente sem Docker (Python 3.12 + venv; Basic Pitch via
+backend ONNX, por causa da restrição de Python acima). Resultado por
+etapa, tempos e o que não pôde rodar estão em
+`docs/changes/2026-12-17-validacao-ponta-a-ponta.md` e no comentário da
+issue #6. Correções que nasceram dessa validação e fazem parte do
+comportamento esperado:
+
+- A tablatura tolera outliers da transcrição: notas fora do alcance do
+  instrumento e ataques com mais notas que cordas são omitidos com
+  rodapé declarando a quantidade, em vez de a tablatura inteira falhar.
+- A tablatura quebra em sistemas de largura limitada (≤ ~100
+  caracteres por linha, salvo compasso único mais largo), para caber
+  no Google Doc/PDF.
+- Se o Basic Pitch não gerar MIDI para um stem, o pipeline falha com
+  erro explícito (a CLI dele sai com código 0 mesmo ao falhar).
+- Subprocessos de áudio usam o Python do próprio processo
+  (`sys.executable -m yt_dlp` / `-m demucs.separate`), sem depender de
+  `python`/`yt-dlp` no PATH.
+
+Pendências que a validação não fechou: cifra real bloqueada por
+HTTP 403 do Cifra Club neste ambiente (caminho manual continua sendo a
+alternativa), publicação no Google sem credenciais OAuth disponíveis
+e calibração de solo/harmonia/qualidade pelo ouvido do usuário.
