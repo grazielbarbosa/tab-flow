@@ -30,9 +30,23 @@ Módulo puro, só biblioteca padrão.
 from __future__ import annotations
 
 import copy
+import json
 from typing import Any, Mapping
 
 DEFAULT_SOLO_LABEL = "[Solo]"
+
+# Tetos de tamanho/contagem (OWASP: entrada sem limite = DoS de memória/
+# banco). Generosos para qualquer cifra real; só barram abuso/erro.
+MAX_SECTIONS = 200
+MAX_SEQUENCE_ITEMS = 1_000
+MAX_LINES_PER_SECTION = 2_000
+MAX_TOTAL_LINES = 10_000
+MAX_LINE_LENGTH = 2_000
+MAX_NAME_LENGTH = 200
+MAX_CHORDS = 20_000
+MAX_SOLO_MARKERS = 200
+MAX_LABEL_LENGTH = 200
+MAX_PAYLOAD_BYTES = 2_000_000
 
 
 class SectionEditError(ValueError):
@@ -53,6 +67,12 @@ def validate_cifra_sections(data: Any) -> dict:
     """
     if not isinstance(data, Mapping):
         raise SectionEditError("cifra_sections deve ser um objeto.")
+    try:
+        payload_size = len(json.dumps(data, ensure_ascii=False).encode("utf-8"))
+    except (TypeError, ValueError):
+        payload_size = 0  # validações de tipo abaixo apontam o problema
+    if payload_size > MAX_PAYLOAD_BYTES:
+        raise SectionEditError("cifra_sections grande demais.")
     result = copy.deepcopy(dict(data))
 
     sections = result.get("sections")
@@ -61,8 +81,13 @@ def validate_cifra_sections(data: Any) -> dict:
         raise SectionEditError("A cifra precisa de pelo menos uma seção.")
     if not isinstance(sequence, list) or not sequence:
         raise SectionEditError("A sequência da música está vazia.")
+    if len(sections) > MAX_SECTIONS:
+        raise SectionEditError("Seções demais na cifra.")
+    if len(sequence) > MAX_SEQUENCE_ITEMS:
+        raise SectionEditError("Sequência longa demais.")
 
     names: dict[str, int] = {}
+    total_lines = 0
     for index, section in enumerate(sections):
         if not isinstance(section, dict):
             raise SectionEditError(f"Seção {index} inválida.")
@@ -75,9 +100,16 @@ def validate_cifra_sections(data: Any) -> dict:
         lines = section.get("lines")
         if not isinstance(lines, list):
             raise SectionEditError(f"Seção {name!r} sem lista de linhas.")
+        if len(lines) > MAX_LINES_PER_SECTION:
+            raise SectionEditError(f"Seção {name!r} com linhas demais.")
+        total_lines += len(lines)
+        if total_lines > MAX_TOTAL_LINES:
+            raise SectionEditError("Cifra com linhas demais no total.")
         for line in lines:
             if not isinstance(line, dict) or not isinstance(line.get("text"), str):
                 raise SectionEditError(f"Linha inválida na seção {name!r}.")
+            if len(line["text"]) > MAX_LINE_LENGTH:
+                raise SectionEditError(f"Linha longa demais na seção {name!r}.")
             line["backing_vocal"] = bool(line.get("backing_vocal", False))
 
     references = [0] * len(sections)
@@ -119,11 +151,23 @@ def validate_cifra_sections(data: Any) -> dict:
     chords = result.get("chords") or []
     if not isinstance(chords, list):
         raise SectionEditError("chords deve ser uma lista.")
+    if len(chords) > MAX_CHORDS:
+        raise SectionEditError("Acordes demais na cifra.")
+    for chord in chords:
+        if not isinstance(chord, dict):
+            raise SectionEditError("Acorde inválido na cifra.")
+        name_value = chord.get("chord")
+        if name_value is not None and (
+            not isinstance(name_value, str) or len(name_value) > 32
+        ):
+            raise SectionEditError("Nome de acorde inválido na cifra.")
     result["chords"] = chords
 
     markers = result.get("solo_markers") or []
     if not isinstance(markers, list):
         raise SectionEditError("solo_markers deve ser uma lista.")
+    if len(markers) > MAX_SOLO_MARKERS:
+        raise SectionEditError("Marcações de solo demais.")
     for marker in markers:
         if not isinstance(marker, dict):
             raise SectionEditError("Marcação de solo inválida.")
@@ -136,6 +180,8 @@ def validate_cifra_sections(data: Any) -> dict:
                 f"(0–{len(sequence)})."
             )
         label = str(marker.get("label") or DEFAULT_SOLO_LABEL).strip()
+        if len(label) > MAX_LABEL_LENGTH:
+            raise SectionEditError("Rótulo de solo longo demais.")
         if not label:
             raise SectionEditError("Marcação de solo sem rótulo.")
         marker["label"] = label
@@ -147,6 +193,8 @@ def _clean_name(value: Any, context: str) -> str:
     name = str(value or "").strip()
     if not name:
         raise SectionEditError(f"{context} sem nome.")
+    if len(name) > MAX_NAME_LENGTH:
+        raise SectionEditError(f"{context} com nome longo demais.")
     if "[" in name or "]" in name:
         raise SectionEditError(f"Nome de seção não pode conter colchetes: {name!r}.")
     return name

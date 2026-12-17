@@ -7,8 +7,16 @@ Quando as dependências reais estão instaladas, nada é stubado.
 """
 
 import importlib.util
+import os
 import sys
 import types
+
+# Segredo descartável só de teste, longo o bastante para o validador de
+# SESSION_SECRET (config.py) aceitar sem a exceção ALLOW_INSECURE_*.
+if len(os.environ.get("SESSION_SECRET", "")) < 32:
+    # Ambiente de teste/CI pode trazer um valor curto descartável; o
+    # validador de produção o recusaria, então os testes usam o deles.
+    os.environ["SESSION_SECRET"] = "test-only-disposable-secret-0123456789abcdef"
 
 for _name in ("librosa", "music21"):
     if _name not in sys.modules and importlib.util.find_spec(_name) is None:

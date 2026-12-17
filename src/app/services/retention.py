@@ -266,32 +266,33 @@ def plan_cleanup(
 def apply_cleanup(
     plan: CleanupPlan,
     *,
-    root: Path | None = None,
+    root: Path,
     confirm: bool = False,
 ) -> CleanupResult:
     """Apaga os arquivos do plano. Passo separado, exige ``confirm=True``.
 
-    Se ``root`` for informado, qualquer caminho fora dele é recusado
+    ``root`` é obrigatório: qualquer caminho fora dele é recusado
     (proteção contra plano montado com registros errados). Diretórios
     que ficarem vazios (ex.: ``stems/<video_id>/``) são removidos.
     Falha num arquivo não interrompe os demais.
     """
+    if root is None:
+        raise ValueError("apply_cleanup exige root (storage_root) explícito")
     if not confirm:
         raise ValueError(
             "apply_cleanup apaga arquivos: revise plan.summary() e "
             "chame com confirm=True"
         )
-    resolved_root = root.resolve() if root is not None else None
+    resolved_root = root.resolve()
     result = CleanupResult()
     parents: set[Path] = set()
     for item in plan.items:
         path = item.path
-        if resolved_root is not None:
-            try:
-                path.resolve().relative_to(resolved_root)
-            except ValueError:
-                result.failed.append((path, "fora do storage_root"))
-                continue
+        try:
+            path.resolve().relative_to(resolved_root)
+        except ValueError:
+            result.failed.append((path, "fora do storage_root"))
+            continue
         try:
             size = path.stat().st_size if path.exists() else item.record.size_bytes
             os.remove(path)
@@ -307,7 +308,7 @@ def apply_cleanup(
     # Remove diretórios vazios deixados para trás, subindo até a raiz.
     for parent in sorted(parents, key=lambda p: len(p.parts), reverse=True):
         current = parent
-        while resolved_root is None or current.resolve() != resolved_root:
+        while current.resolve() != resolved_root:
             try:
                 current.rmdir()  # só remove se estiver vazio
             except OSError:
@@ -315,7 +316,7 @@ def apply_cleanup(
             if current.parent == current:
                 break
             current = current.parent
-            if resolved_root is not None and resolved_root not in current.resolve().parents \
+            if resolved_root not in current.resolve().parents \
                     and current.resolve() != resolved_root:
                 break
     return result
