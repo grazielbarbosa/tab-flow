@@ -4,107 +4,120 @@
 > projeto — **cifra deduplicada** (originária do protótipo Next.js) e
 > **transcrição de áudio** (pipeline Python já existente neste repositório) —
 > em um único produto, com o Python como base.
+>
+> **Premissa permanente (2026-12-17): esta Spec está sempre atualizada.
+> Todo incremento, decisão ou progresso verificado atualiza a Spec e
+> adiciona um arquivo em `docs/changes/AAAA-MM-DD-nome-da-mudanca.md` no
+> mesmo PR. Spec desatualizada é defeito.** O histórico vive na
+> documentação do repositório, não na memória de conversa do assistente.
+> Ver regras em `AGENTS.md`.
 
 ## 1. Problema e produto
 
-Preparar o material de uma música para tocar/estudar exige hoje juntar
+Preparar o material de uma música para tocar/estudar exige juntar
 manualmente cifra, estrutura da música e solos. O TabFlow automatiza isso:
 
-- **Entradas:** URL da cifra no Cifras.club + URL do vídeo no YouTube.
-- **Saída:** um Google Doc por música, titulado `Artista - Música`, com:
-  - cabeçalho com artista, música e link do YouTube;
-  - cifra em fonte monoespaçada (Roboto Mono), acordes alinhados sobre a
-    letra e em negrito;
-  - **seções sem repetição:** trechos idênticos (mesmos acordes e letra)
-    aparecem uma única vez; as repetições viram apenas a marcação, por
-    exemplo `[Refrão]`;
-  - linhas inteiras entre parênteses tratadas como contracanto/backing vocal;
-  - **solos instrumentais** detectados pelo áudio e inseridos na posição
-    certa da sequência, com tablatura;
-  - nenhum timestamp no documento.
-- Arquivos MusicXML (`.mxl`) da transcrição são enviados ao Google Drive e
-  linkados a partir do registro da música.
-
-Uso pessoal/local, sem login nem multiusuário por ora.
+- **Entradas:** URL da cifra no Cifra Club e/ou texto da cifra colado
+  manualmente, URL do vídeo no YouTube e, opcionalmente, o tom de execução
+  (transposição + sugestão de capotraste).
+- **Saída principal:** um Google Doc por música, titulado
+  `Artista - Música`, com cabeçalho (artista, música, tom, link do
+  YouTube), cifra em Roboto Mono com acordes alinhados e em negrito,
+  **seções sem repetição** (repetição vira marcação, ex. `[Refrão]`),
+  contracanto/backing vocal, **solos** detectados pelo áudio inseridos na
+  sequência com tablatura utilizável e diagramas de acordes, sem
+  timestamps.
+- **Saídas adicionais:** MusicXML (`.mxl`) no Google Drive, PDF imprimível
+  por música e por setlist, biblioteca com busca e setlist do culto com
+  transposição por item.
+- Uso pessoal/local, sem login nem multiusuário por ora. Repositório
+  **público para leitura** desde 2026-12-15 (sem `LICENSE`: leitura/clone,
+  sem direito de reuso).
 
 ## 2. Arquitetura
 
 ```
-Cifras.club ──► scraper ──► parser/dedup ──┐
-                                           ├──► alinhamento ──► Google Doc
-YouTube ──► yt-dlp ──► Demucs (stems) ─────┤        │
-                       librosa (BPM)       │        └──► Drive (.mxl)
-                       Basic Pitch (MIDI) ─┘
-                       music21 (MusicXML/tabs)
+Cifra Club ──► scraper educado ──► parser/dedup ──┐
+Cifra colada ─────────────────────► parser/dedup ─┤
+                                                  ├──► doc_builder ──► Google Doc
+YouTube ──► yt-dlp ──► Demucs (stems) ────────────┤        │
+                       librosa (BPM/harmonia)     │        ├──► Drive (.mxl)
+                       Basic Pitch (MIDI)         │        └──► PDF local
+                       music21 (MusicXML/tabs)    │
+                       solo pelo stem vocal ──────┘
 ```
 
-- **API (FastAPI):** recebe as URLs, valida/canonicaliza, deduplica por
-  música, cria o registro e enfileira o processamento. Nunca processa áudio
-  nem chama o Google dentro do request HTTP.
-- **Worker (Celery + Redis):** executa o pipeline em etapas, com retry e
-  backoff para falhas transitórias (download e APIs do Google).
-- **Banco (SQLite via SQLAlchemy):** estado da música e artefatos gerados.
-- **Google Workspace (OAuth2):** Docs para o documento final, Drive para os
-  `.mxl`. Escopos: `documents` e `drive.file`.
+- **API (FastAPI):** valida/canonicaliza, deduplica, cria o registro e
+  enfileira. Nunca processa áudio nem chama o Google no request HTTP.
+- **Worker (Celery + Redis):** pipeline em etapas com retry/backoff,
+  cancelamento e reprocessamento por etapa.
+- **Banco (SQLite via SQLAlchemy + Alembic).**
+- **Google (OAuth2):** escopos mínimos `auth/documents` + `auth/drive.file`;
+  token em arquivo 600/diretório 700, escrita atômica, desconectar revoga.
+- **Frontend:** página estática sem framework, dados via `textContent`.
 
 ### Decisões
 
-- **Sem API paga de áudio por ora.** A detecção de solo deve usar o stem de
-  vocal do Demucs (intervalos longos sem voz = candidatos a solo). A API
-  Music AI/Moises, cogitada no protótipo Next.js, só volta à mesa se a
-  qualidade local não bastar.
-- **Repetição é detectada pelo conteúdo** (acordes + letra), ignorando as
-  tags do site. O nome da seção usa a tag mais frequente entre as
-  ocorrências; sem tag, `Refrão`, `Refrão 2`, `Estrofe N`.
-- **Idempotência por etapa:** retry não pode duplicar Google Doc nem uploads
-  (issue #10).
+- **Sem API paga de áudio por ora.** Solo pelo stem vocal do Demucs;
+  Music AI/Moises só volta se a qualidade local não bastar.
+- **Repetição detectada pelo conteúdo**, ignorando tags do site; nome pela
+  tag mais frequente; sem tag, `Refrão`, `Refrão 2`, `Estrofe N`.
+- **Idempotência por etapa:** retry não duplica Doc nem uploads; edição de
+  seções regenera o Doc num único batchUpdate idempotente.
+- **Harmonia/qualidade são conferência**, nunca sobrescrevem a cifra.
+- **Conformidade** (`docs/conformidade.md`): só URL colada pelo usuário,
+  sem varredura/lote, sem login/cookies/PRO, User-Agent identificável,
+  403 = falha final, sem redistribuir cifra/áudio, retenção de artefatos
+  (raw/stems 7d, MIDI 90d, cache de cifra 30d), Doc privado.
 
 ## 3. Pipeline e estados
 
-Estados da música (`TrackStatus`): `PENDING → DOWNLOADING → SEPARATING →
-TRANSCRIBING → UPLOADING → COMPLETED | FAILED`.
+`PENDING → DOWNLOADING → SEPARATING → TRANSCRIBING → UPLOADING →
+COMPLETED | FAILED | CANCELLED`.
 
-| Etapa | O que faz | Estado |
-|---|---|---|
-| Ingestão da cifra | scraping do Cifras.club, extração de artista/título/tom/corpo | planejado (#3) |
-| Parser/dedup | seções deduplicadas, nomeação, backing vocal | planejado (#4) |
-| Download | yt-dlp extrai o áudio do YouTube para `storage/raw/{video_id}.wav` | implementado |
-| Separação | Demucs HTDemucs gera `bass/vocals/drums/other.wav` | implementado |
-| Análise/transcrição | librosa (BPM), Basic Pitch nos stems `bass`/`other` → MIDI, music21 → MusicXML e tablatura | implementado (tab simplificada, #7) |
-| Detecção de solo | intervalos sem voz no stem vocal alinhados às seções | planejado (#8) |
-| Publicação | Google Doc estruturado + upload dos `.mxl` | parcial (#9) |
-
-Artefatos intermediários ficam em cache em disco (`storage/`) para não
-reprocessar nem repetir chamadas externas.
+| Etapa | Estado |
+|---|---|
+| Ingestão da cifra (scraper educado: cache 30d, intervalo ≥2s, teto 50/dia, robots) ou texto colado | implementado (#3) |
+| Parser/dedup | implementado (#4) |
+| Download (yt-dlp) / Separação (Demucs) / Transcrição (librosa, Basic Pitch, music21, tablatura corda/casa) | implementado (#7) |
+| Solo pelo stem vocal, marcações persistidas | implementado; calibração real pendente (#8) |
+| Harmonia estimada e score de qualidade | implementado; calibração pendente (#19, #24) |
+| Publicação: Doc estruturado + `.mxl` + PDF | implementado (#9, #21) |
 
 ## 4. Modelo de dados
 
-`Track` (atual): `id`, `youtube_url` (única), `video_id`, `title`, `status`,
-`bpm`, `chords_data` (JSON), `current_attempt`, `error_message`,
-`google_doc_url`, `google_drive_mxl_url` (JSON com as URLs), timestamps.
-
-A fusão adiciona (issue #5): URL da cifra, artista, tom e as seções
-deduplicadas em JSON, além do estado das etapas de cifra.
+`Track`: `cifra_url`, `cifra_text`/`cifra_text_hash`, `youtube_url`/
+`video_id`, `artist`, `title`, `musical_key`, `execution_key`, `capo`,
+`cifra_sections` JSON, `tabs_text`, `solo_markers` JSON,
+`harmony_report`/`quality_report` JSON, `bpm`, `upload_state` JSON,
+`celery_task_id`, `status`, URLs do Google. `Setlist`/`SetlistItem` com
+ordem e tom por item. Alembic 0001–0004 (`docs/migracoes.md`).
 
 ## 5. API
 
-- `POST /api/tracks` — cria a música e enfileira o pipeline (202). Hoje
-  aceita `{ "url": "<youtube>" }`; passa a aceitar as duas URLs (#5).
-- `GET /api/tracks/{id}` — estado, etapa, BPM e URLs geradas.
-- `GET /api/auth/google` e `GET /api/auth/google/callback` — OAuth2 com
-  `state` validado em sessão assinada.
+- `POST /api/tracks` (202); `GET /api/tracks/{id}`; `GET .../pdf`.
+- `GET/PUT /api/tracks/{id}/sections` (409 durante processamento; PUT
+  enfileira regeneração do Doc).
+- Fila: cancelar, reprocessar por etapa, `GET /api/queue`.
+- `GET /api/library` (busca sem acento/caixa, paginação).
+- Setlists: CRUD, reordenação, `POST /api/setlists/{id}/document`.
+- Google: auth/callback (`state` em sessão assinada), status, desconectar.
+- `GET /health`; logs JSON com correlação e redação de segredos.
 
-## 6. Stack e implantação
+## 6. Stack, implantação e CI
 
-- Python 3.11, FastAPI/uvicorn, Celery + Redis, SQLAlchemy/Alembic (SQLite).
-- Áudio: yt-dlp, Demucs, librosa, Basic Pitch, music21; `ffmpeg` e
-  `libsndfile1` no sistema.
-- Google: `google-api-python-client`, `google-auth-oauthlib`.
-- Docker Compose com três serviços (`api`, `worker`, `redis`), alvo de
-  implantação em OCI ARM Ampere A1. Credenciais fora da imagem, via
-  secrets/`.env` (nunca versionadas).
+- Python 3.11, FastAPI/uvicorn, Celery + Redis, SQLAlchemy/Alembic
+  (SQLite); yt-dlp, Demucs, librosa, Basic Pitch, music21.
+- Docker Compose em `src/`; deploy OCI Always Free ARM em
+  `docs/deploy-oci.md` (Caddy/HTTPS, proteção antes de expor, backup).
+  Override alinhado ao compose real no PR #63 (mergeado 2026-12-17);
+  subir na OCI e validar ARM/HTTPS/restauração pendente (#25).
+- **CI ativo desde 2026-12-17:** `.github/workflows/ci.yml` roda
+  `compileall` + pytest (deps leves, Python 3.11) em push/PR para `main`;
+  primeiro run verde em 30s; issue #11 fechada.
+- Credenciais fora da imagem, nunca versionadas.
 
-## 7. Segurança
+## 7. Segurança (OWASP)
 
 Revisão OWASP em 2026-12-17. Estado e regras permanentes:
 
@@ -145,16 +158,33 @@ Revisão OWASP em 2026-12-17. Estado e regras permanentes:
   com serialização JSON, erros públicos genéricos, token Google com
   permissão restrita, sem CORS e sem upload de arquivo do usuário.
 
-## 8. Fora de escopo (por ora)
 
-- Login/multiusuário e hospedagem pública.
-- API paga Music AI/Moises (ver Decisões).
-- Edição manual da cifra dentro do app; o documento final é o Google Doc.
+Auditoria OWASP Top 10/ASVS em 2026-12-17. Correções de baixo risco no
+PR #67 (mergeado em 2026-12-17): redirect do scraper só para HTTPS/hosts
+permitidos com tetos de leitura, headers de segurança/`no-store`, recusa
+de subida com `SESSION_SECRET` fraco, limites de payload, yt-dlp
+`--no-playlist`/`--`, confinamento de caminhos, Compose local em
+`127.0.0.1`. Decisões maiores: autenticação/proteção antes de expor +
+CSRF/TrustedHost (#64), rate limiting/cotas (#65), pinagem de
+dependências/não-root/Redis com senha (#66). **Checklist OWASP é
+requisito verificável antes de fechar feature/PR** (`AGENTS.md`). Sem
+autenticação na API: não expor na internet sem a proteção da #64.
+
+## 8. Estado e pendências
+
+- Abertas: épico #1; validação real #6 (destrava #8/#19/#24); deploy
+  #25; segurança #64/#65/#66.
+- Validação real em 2026-12-17 (“Colossenses e Suas Linhas de Amor”):
+  áudio ponta a ponta rodou (yt-dlp, Demucs, Basic Pitch via ONNX,
+  music21, solo, harmonia, qualidade, PDF); cifra real bloqueada por
+  HTTP 403 do Cifra Club neste ambiente e publicação Google sem
+  credenciais — #6 continua aberta para esses dois critérios e para a
+  calibração pelo ouvido do dono. Bugs reais corrigidos no PR #68.
+  Detalhe em `docs/changes/2026-12-17-validacao-real-colossenses.md`.
+- Fora de escopo: login/multiusuário, hospedagem pública, API paga.
 
 ## 9. Histórico
 
-Este documento substitui a spec anterior, que descrevia apenas o pipeline de
-áudio (MIR → MusicXML/tabs → Google). O protótipo Next.js de cifra
-deduplicada não foi migrado como código: suas regras de negócio (dedup,
-nomeação de seções, backing vocal, formato do Doc) foram incorporadas a esta
-spec e serão implementadas em Python nas issues #3, #4 e #9.
+Um arquivo por mudança em `docs/changes/`
+(`AAAA-MM-DD-nome-da-mudanca.md`). O protótipo Next.js não foi migrado
+como código; suas regras foram implementadas em Python.
