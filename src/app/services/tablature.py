@@ -13,7 +13,10 @@ Decisões:
   minimizando: casas altas, abertura excessiva da mão no acorde e saltos
   de posição entre ataques consecutivos. Cordas soltas têm bônus.
 - Cada ataque vira uma coluna de 2 dígitos (``--`` nas cordas não
-  tocadas); colunas são agrupadas por compasso com ``|`` separando.
+  tocadas); colunas são agrupadas por compasso com ``|`` separando e
+  os compassos quebram em sistemas (pautas) de largura limitada —
+  sem isso, uma música real vira uma linha de milhares de caracteres
+  que estoura o Doc/PDF (validação #6, 2026-12-17).
 - Nota fora do alcance do instrumento levanta ``TablatureError`` em vez
   de gerar tab errada silenciosamente.
 """
@@ -157,6 +160,7 @@ def generate_tablature(
     tuning: tuple[int, ...] = GUITAR_TUNING,
     beats_per_bar: float = 4,
     max_fret: int = 24,
+    max_line_chars: int = 100,
 ) -> str:
     """Gera a tablatura ASCII das notas na afinação dada.
 
@@ -169,6 +173,8 @@ def generate_tablature(
         raise TablatureError("beats_per_bar deve ser positivo.")
     if max_fret < 0:
         raise TablatureError("max_fret não pode ser negativo.")
+    if max_line_chars < 20:
+        raise TablatureError("max_line_chars deve ser pelo menos 20.")
     for note in notes:
         if note.start_beats < 0 or note.duration_beats < 0:
             raise TablatureError(f"Nota com tempo negativo: {note}.")
@@ -196,16 +202,43 @@ def generate_tablature(
         bars = {0: []}
     bar_indexes = range(min(bars), max(bars) + 1)
 
-    lines: list[str] = []
-    for row, label in enumerate(labels):
-        string_index = len(tuning) - 1 - row  # tab começa na corda aguda
-        segments: list[str] = []
-        for bar in bar_indexes:
-            columns = bars.get(bar, [])
+    # Segmento de cada compasso por corda (mesma largura em todas).
+    segments_by_bar: list[list[str]] = []
+    for bar in bar_indexes:
+        columns = bars.get(bar, [])
+        row_segments: list[str] = []
+        for row in range(len(labels)):
+            string_index = len(tuning) - 1 - row  # tab começa na corda aguda
             cells = [
                 f"{column[string_index]:02d}" if string_index in column else "--"
                 for column in columns
             ]
-            segments.append("-" + "-".join(cells) + "-" if cells else "--")
-        lines.append(f"{label}|" + "|".join(segments) + "|")
-    return "\n".join(lines)
+            row_segments.append("-" + "-".join(cells) + "-" if cells else "--")
+        segments_by_bar.append(row_segments)
+
+    # Agrupa compassos em sistemas sem passar da largura máxima
+    # (rótulo + "|" + segmentos + separadores). Um compasso sozinho
+    # mais largo que o limite fica inteiro: quebrar no meio do
+    # compasso desalinharia as cordas.
+    systems: list[list[int]] = []
+    current: list[int] = []
+    current_width = 2  # rótulo da corda + "|"
+    for index, row_segments in enumerate(segments_by_bar):
+        segment_width = len(row_segments[0]) + 1  # segmento + "|"
+        if current and current_width + segment_width > max_line_chars:
+            systems.append(current)
+            current = []
+            current_width = 2
+        current.append(index)
+        current_width += segment_width
+    if current:
+        systems.append(current)
+
+    blocks: list[str] = []
+    for system in systems:
+        lines = []
+        for row, label in enumerate(labels):
+            segments = [segments_by_bar[index][row] for index in system]
+            lines.append(f"{label}|" + "|".join(segments) + "|")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
