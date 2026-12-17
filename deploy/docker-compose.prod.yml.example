@@ -1,12 +1,18 @@
-# Override de produção — copie para docker-compose.prod.yml na raiz do
-# projeto (ao lado do docker-compose.yml) e suba com:
+# Override de produção — copie para src/docker-compose.prod.yml (ao lado do
+# src/docker-compose.yml, que é onde o compose base vive) e suba a partir
+# de src/:
+#   cd src
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 #
-# Pressupõe os serviços api/worker/redis do compose base, com a API na
-# porta 8000 e os dados (SQLite, áudios, token do Google) em /app/storage
-# dentro dos contêineres. Se o caminho no compose base for outro, ajuste
-# os volumes abaixo para o mesmo destino.
-# Nenhum segredo aqui: tudo vem do .env (fora do git, chmod 600).
+# Pressupõe os serviços api/worker/redis do compose base em src/, com os
+# dados (SQLite, áudios, token do Google) em /storage dentro dos
+# contêineres — é o STORAGE_ROOT que o compose base fixa. O volume
+# nomeado abaixo substitui o bind mount ./storage do base nesse mesmo
+# destino; sem o !override, os dois mounts coexistiriam e o backup do
+# volume nomeado pegaria um diretório vazio.
+# Nenhum segredo aqui: DOMAIN, SESSION_SECRET e demais variáveis vêm do
+# src/.env (fora do git, chmod 600), que o Compose também usa para
+# interpolar ${DOMAIN} por ser o diretório do projeto.
 
 x-logging: &default-logging
   driver: json-file
@@ -17,22 +23,23 @@ x-logging: &default-logging
 services:
   api:
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
       # Callback público do OAuth; precisa ser idêntico ao cadastrado no
       # Google Cloud Console.
       GOOGLE_REDIRECT_URI: https://${DOMAIN}/api/auth/google/callback
+      SESSION_HTTPS_ONLY: "true"
     # Não publicar a 8000 na internet: só o Caddy fala com a API, pela
     # rede interna do compose. (!override exige Docker Compose >= 2.24;
     # em versões antigas, remova o "ports" do compose base.)
     ports: !override []
     expose:
       - "8000"
-    volumes:
-      - tabflow_data:/app/storage
+    volumes: !override
+      - tabflow_data:/storage
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/', timeout=5)"]
+      # /health devolve 503 só com o banco fora; broker sem worker é
+      # "degraded" com 200 e não deve derrubar a API.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -45,16 +52,16 @@ services:
 
   worker:
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
       GOOGLE_REDIRECT_URI: https://${DOMAIN}/api/auth/google/callback
-    volumes:
-      - tabflow_data:/app/storage
+      SESSION_HTTPS_ONLY: "true"
+    volumes: !override
+      - tabflow_data:/storage
     healthcheck:
-      # Sem broker configurado aqui de propósito: só confere se o processo
-      # do Celery está vivo (a fila em si é observada pela própria API).
-      test: ["CMD-SHELL", "pgrep -f 'celery.*worker' > /dev/null"]
+      # A imagem python:3.11-slim não tem pgrep (procps); confere o
+      # processo do Celery pelo /proc. Só prova que o processo vive —
+      # a fila em si é observada pela própria API (/health, /api/queue).
+      test: ["CMD", "python", "-c", "import glob,sys; sys.exit(0 if any(b'celery' in open(p,'rb').read() for p in glob.glob('/proc/[0-9]*/cmdline')) else 1)"]
       interval: 60s
       timeout: 10s
       retries: 3
@@ -89,13 +96,15 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     environment:
-      DOMAIN: ${DOMAIN:?defina DOMAIN no .env}
+      DOMAIN: ${DOMAIN:?defina DOMAIN no src/.env}
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp" # HTTP/3
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Relativo ao diretório do projeto (src/): o Caddyfile local fica
+      # em deploy/, na raiz do repositório.
+      - ../deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:

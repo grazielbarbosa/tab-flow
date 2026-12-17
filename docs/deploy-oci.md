@@ -107,10 +107,10 @@ git clone https://github.com/grazielbarbosa/tab-flow.git /opt/tab-flow
 cd /opt/tab-flow
 ```
 
-O repositório é privado: use uma **deploy key somente leitura** do
-GitHub (Settings do repo → Deploy keys) com uma chave gerada na VM, ou
-clone via HTTPS com um token de acesso pessoal de escopo mínimo. Não
-reaproveite sua chave SSH pessoal na VM.
+O repositório é público (desde 2026-12-15), então o clone HTTPS acima
+não pede credencial. Se um dia voltar a privado, use uma **deploy key
+somente leitura** (Settings do repo → Deploy keys) com chave gerada na
+VM; não reaproveite sua chave SSH pessoal nela.
 
 > **ARM de verdade:** a imagem do projeto é construída na VM (aarch64).
 > Dependências pesadas de áudio (Demucs, Basic Pitch e afins) nem sempre
@@ -122,40 +122,44 @@ reaproveite sua chave SSH pessoal na VM.
 
 ## 5. Configurar segredos e variáveis
 
-Crie `/opt/tab-flow/.env` (nunca versionado — confira se está no
-`.gitignore`) com, no mínimo:
+O compose base vive em `src/docker-compose.yml` e já fixa banco, Redis,
+`STORAGE_ROOT=/storage` e os caminhos OAuth no `environment:` dele —
+variável repetida no `.env` não sobrescreve isso. O que o `.env`
+precisa fornecer é o que o base interpola ou lê via `env_file`, e ele
+fica em `src/.env` (o diretório do projeto Compose; nunca versionado):
 
 ```dotenv
 DOMAIN=tabflow.seudominio.com
-DATABASE_URL=sqlite:////app/storage/tabflow.db
-REDIS_URL=redis://redis:6379/0
-GOOGLE_CLIENT_SECRETS_FILE=/app/storage/client_secret.json
-GOOGLE_CREDENTIALS_FILE=/app/storage/google_credentials.json
+SESSION_SECRET=<segredo-longo-aleatorio>
+SESSION_HTTPS_ONLY=true
 GOOGLE_REDIRECT_URI=https://tabflow.seudominio.com/api/auth/google/callback
 ```
 
-Ajuste nomes/caminhos aos que o `docker-compose.yml` e o código
-realmente esperam (o compose de produção só injeta o `.env` e força o
-`GOOGLE_REDIRECT_URI` a partir do `DOMAIN`). Depois:
+O override de produção força `GOOGLE_REDIRECT_URI` a partir do `DOMAIN`
+e `SESSION_HTTPS_ONLY=true`, mas deixar os dois explícitos no `.env`
+evita surpresa se o override não for usado. Depois:
 
 ```bash
-chmod 600 .env
+chmod 600 src/.env
 ```
 
 E no **Google Cloud Console** (APIs & Services → Credentials → seu
 OAuth client), adicione o redirect URI de produção exatamente igual:
 `https://SEU_DOMINIO/api/auth/google/callback`. Sem isso, a autorização
-do Google falha com `redirect_uri_mismatch`. O arquivo
-`client_secret.json` vai para dentro do volume de dados (seção 6) ou
-para onde `GOOGLE_CLIENT_SECRETS_FILE` apontar — também fora do git.
+do Google falha com `redirect_uri_mismatch`. O `client_secret.json` é
+lido pelo compose base como secret a partir de `src/client_secret.json`
+(`secrets.google_client_secrets.file: ./client_secret.json`, relativo a
+`src/`): coloque o arquivo lá, `chmod 600`, fora do git — ele **não**
+vai para o volume de dados. Quem fica no volume é o token do usuário
+(`google_credentials.json`, em `/storage`).
 
 ## 6. Subir em produção (Caddy + HTTPS)
 
 ```bash
-cd /opt/tab-flow
-cp deploy/Caddyfile.example deploy/Caddyfile
-# Edite deploy/Caddyfile: descomente a proteção (senha ou seu IP).
-cp deploy/docker-compose.prod.yml.example docker-compose.prod.yml
+cd /opt/tab-flow/src
+cp ../deploy/Caddyfile.example ../deploy/Caddyfile
+# Edite ../deploy/Caddyfile: descomente a proteção (senha ou seu IP).
+cp ../deploy/docker-compose.prod.yml.example docker-compose.prod.yml
 
 docker compose -f docker-compose.yml -f docker-compose.prod.yml build
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
@@ -165,17 +169,12 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
 O que o override de produção faz (ver comentários no arquivo):
 `restart: unless-stopped`, healthchecks, limites de memória (worker com
 12 GB para o Demucs), rotação de logs, volumes nomeados
-(`tabflow_data`, `redis_data`, `caddy_data`, `caddy_config`) e — o mais
-importante — **remove a publicação das portas 8000/6379**: só o Caddy
-expõe 80/443 e faz proxy para a API na rede interna.
-
-Se o `client_secret.json` precisa entrar no volume `tabflow_data`:
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml \
-  cp ./client_secret.json api:/app/storage/client_secret.json
-rm ./client_secret.json   # não deixe cópia solta no disco
-```
+(`tabflow_data` montado em `/storage`, substituindo o bind mount
+`./storage` do base; `redis_data`, `caddy_data`, `caddy_config`) e — o
+mais importante — **remove a publicação das portas 8000/6379**: só o
+Caddy expõe 80/443 e faz proxy para a API na rede interna. Os arquivos
+locais `deploy/Caddyfile` e `src/docker-compose.prod.yml` estão no
+`.gitignore` (podem conter hash de senha/IP): não versione as cópias.
 
 Confira: `https://SEU_DOMINIO` abre com cadeado válido (o Caddy emite o
 certificado sozinho no primeiro acesso), autorize o Google pela tela e
@@ -184,7 +183,7 @@ processe uma música de teste de ponta a ponta.
 Dica de operação: crie um alias para não repetir os `-f`:
 
 ```bash
-echo "alias tf='docker compose -f /opt/tab-flow/docker-compose.yml -f /opt/tab-flow/docker-compose.prod.yml'" >> ~/.bashrc
+echo "alias tf='docker compose --project-directory /opt/tab-flow/src -f /opt/tab-flow/src/docker-compose.yml -f /opt/tab-flow/src/docker-compose.prod.yml'" >> ~/.bashrc
 ```
 
 ## 7. Backup (SQLite + arquivos) e cópia fora da VM
@@ -197,14 +196,14 @@ descubra o caminho no host e agende no cron:
 
 ```bash
 sudo apt install -y sqlite3
-docker volume inspect tab-flow_tabflow_data   # ajuste o prefixo do projeto
+docker volume inspect src_tabflow_data   # prefixo = nome do projeto Compose (diretório src/)
 mkdir -p /opt/tab-flow/backups && chmod 700 /opt/tab-flow/backups
 crontab -e
 ```
 
 ```cron
 # Backup diário às 03:30 (horário da VM — confira com `date`; ajuste o fuso se quiser)
-30 3 * * * TABFLOW_DB=/var/lib/docker/volumes/tab-flow_tabflow_data/_data/tabflow.db TABFLOW_DATA_DIR=/var/lib/docker/volumes/tab-flow_tabflow_data/_data BACKUP_DIR=/opt/tab-flow/backups /opt/tab-flow/deploy/backup.sh >> /opt/tab-flow/backups/backup.log 2>&1
+30 3 * * * TABFLOW_DB=/var/lib/docker/volumes/src_tabflow_data/_data/tabflow.db TABFLOW_DATA_DIR=/var/lib/docker/volumes/src_tabflow_data/_data BACKUP_DIR=/opt/tab-flow/backups /opt/tab-flow/deploy/backup.sh >> /opt/tab-flow/backups/backup.log 2>&1
 ```
 
 Ajuste os caminhos ao volume real e ao nome do arquivo do banco. Note
@@ -258,7 +257,8 @@ Limpeza periódica de imagens antigas: `docker image prune -f`
       `/etc/ssh/sshd_config`; considerar `fail2ban`.
 - [ ] `.env`, `client_secret.json`, token do Google e backups fora do
       git, com `chmod 600` (diretórios 700).
-- [ ] Deploy key do GitHub somente leitura e exclusiva desta VM.
+- [ ] Se o repositório voltar a privado, deploy key somente leitura e
+      exclusiva desta VM (hoje ele é público e o clone não usa chave).
 - [ ] Redirect URI do Google exatamente o de produção; nenhum segredo
       em logs, prints ou issues.
 - [ ] Atualizações do Ubuntu em dia (`apt upgrade` regular; avaliar
