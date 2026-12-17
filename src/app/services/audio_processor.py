@@ -11,6 +11,7 @@ import numpy as np
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.paths import confined_path, validate_video_id
 from app.models.track import Track, TrackStatus
 from app.services.tablature import BASS_TUNING, GUITAR_TUNING, Note, TablatureError, generate_tablature
 
@@ -22,13 +23,14 @@ class RetryableAudioError(RuntimeError):
 
 
 def storage_paths(video_id: str) -> dict[str, Path]:
+    validate_video_id(video_id)
     root = Path(settings.storage_root)
     return {
-        "raw": root / "raw" / f"{video_id}.wav",
-        "stems_out": root / "stems",
-        "stems": root / "stems" / video_id,
-        "midi": root / "midi" / video_id,
-        "output": root / "output" / video_id,
+        "raw": confined_path(root, "raw", f"{video_id}.wav"),
+        "stems_out": confined_path(root, "stems"),
+        "stems": confined_path(root, "stems", video_id),
+        "midi": confined_path(root, "midi", video_id),
+        "output": confined_path(root, "output", video_id),
     }
 
 
@@ -51,6 +53,7 @@ def download_audio(track: Track, raw_path: Path) -> None:
                 sys.executable,
                 "-m",
                 "yt_dlp",
+                "--no-playlist",
                 "--no-overwrites",
                 "--extract-audio",
                 "--audio-format",
@@ -59,6 +62,8 @@ def download_audio(track: Track, raw_path: Path) -> None:
                 "after_move:title",
                 "--output",
                 output_template,
+                # Separador: a URL nunca é interpretada como opção.
+                "--",
                 track.youtube_url,
             ],
             timeout=settings.subprocess_timeout_seconds,
@@ -72,6 +77,7 @@ def download_audio(track: Track, raw_path: Path) -> None:
 
 
 def separate_stems(raw_path: Path, stems_out: Path, stems_dir: Path, video_id: str) -> None:
+    validate_video_id(video_id)
     stems_out.mkdir(parents=True, exist_ok=True)
     required = ("bass.wav", "vocals.wav", "drums.wav", "other.wav")
     if stems_dir.exists() and all((stems_dir / name).exists() for name in required):

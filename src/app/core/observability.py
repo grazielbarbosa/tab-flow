@@ -145,6 +145,26 @@ _RESERVED = frozenset(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | 
 }
 
 
+_SENSITIVE_EXTRA_KEY = re.compile(
+    r"token|secret|password|passwd|authorization|cookie|credential|api[_-]?key",
+    re.IGNORECASE,
+)
+
+
+def _redact_extra(key: str, value: Any) -> Any:
+    """Redige um extra de log: chave sensível some inteira; string passa
+    pela redação de padrões; dict/list são tratados recursivamente."""
+    if _SENSITIVE_EXTRA_KEY.search(key):
+        return "[redigido]"
+    if isinstance(value, str):
+        return redact_sensitive(value)
+    if isinstance(value, dict):
+        return {k: _redact_extra(str(k), v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redact_extra(key, item) for item in value]
+    return value
+
+
 class JsonFormatter(logging.Formatter):
     """Uma linha JSON por registro: ts, level, logger, msg, correlação, extras.
 
@@ -164,7 +184,9 @@ class JsonFormatter(logging.Formatter):
         for name in _CORRELATION_VARS:
             value = getattr(record, name, None)
             if value is not None:
-                payload[name] = value
+                payload[name] = (
+                    redact_sensitive(value) if isinstance(value, str) else value
+                )
         for key, value in record.__dict__.items():
             if (
                 key not in _RESERVED
@@ -172,7 +194,8 @@ class JsonFormatter(logging.Formatter):
                 and key not in payload
                 and not key.startswith("_")
             ):
-                payload[key] = value
+                # Extra também é log: mesmo tratamento da mensagem.
+                payload[key] = _redact_extra(key, value)
         if record.exc_info and record.exc_info[0] is not None:
             payload["exc"] = redact_sensitive(self.formatException(record.exc_info))
         return json.dumps(payload, ensure_ascii=False, default=repr)

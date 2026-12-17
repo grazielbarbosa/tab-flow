@@ -53,8 +53,8 @@ class FakeResponse:
         for key, value in (headers or {}).items():
             self.headers[key] = value
 
-    def read(self):
-        return self._body
+    def read(self, size=-1):
+        return self._body if size is None or size < 0 else self._body[:size]
 
     def __enter__(self):
         return self

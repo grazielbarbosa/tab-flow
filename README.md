@@ -75,7 +75,7 @@ armazenamento e caminhos OAuth. As principais:
 | `GOOGLE_CLIENT_SECRETS_FILE` | `client_secret.json` | credenciais OAuth do app |
 | `GOOGLE_CREDENTIALS_FILE` | `./storage/google_credentials.json` | token do usuário |
 | `GOOGLE_REDIRECT_URI` | `http://localhost:8000/api/auth/google/callback` | callback OAuth |
-| `SESSION_SECRET` | — (obrigatória no Compose) | assinatura da sessão |
+| `SESSION_SECRET` | — (obrigatória; aleatória, ≥ 32 caracteres, senão não sobe) | assinatura da sessão |
 | `SESSION_HTTPS_ONLY` | `false` | `true` em produção com HTTPS |
 | `SUBPROCESS_TIMEOUT_SECONDS` | `3600` | timeout de yt-dlp/Demucs/Basic Pitch |
 
