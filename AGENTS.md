@@ -93,3 +93,29 @@ O Compose define banco, Redis, armazenamento, sessão e caminhos OAuth para API 
 3. Execute `docker compose config` e, quando o Docker engine estiver disponível, `docker compose up --build`.
 4. Verifique os endpoints e o registro da task Celery sem depender de dados previamente criados.
 5. Relate comandos não executados e dependências externas indisponíveis; não declare a integração operacional sem uma validação correspondente.
+
+## Regras permanentes de documentação e segurança (2026-12-17)
+
+Estas regras valem para toda mudança, humana ou de agente, sem exceção
+silenciosa. Se uma delas não puder ser cumprida num PR, o corpo do PR
+declara isso explicitamente e por quê.
+
+1. **Spec sempre atualizada.** `src/PROJECT_SPEC.md` reflete o estado real
+   do produto. Todo incremento, decisão ou progresso verificado atualiza a
+   Spec **no mesmo PR** da mudança. Spec desatualizada é defeito, não
+   dívida aceitável.
+2. **Histórico em `docs/changes/`, um arquivo por mudança.**
+   `docs/changes/AAAA-MM-DD-nome-da-mudanca.md`, criado/atualizado no
+   mesmo PR, com o que mudou, por quê, validação feita e o que ficou
+   pendente. O histórico vive na documentação do repositório, **não** na
+   memória de conversa do assistente: quem clonar o repo entende a
+   evolução sem depender de chat nenhum.
+3. **Checklist de segurança OWASP antes de fechar feature/PR.** Requisito
+   verificável, não intenção: conferir e registrar no corpo do PR (ou no
+   arquivo de `docs/changes/`) os itens aplicáveis de OWASP Top 10/ASVS —
+   autenticação e controle de acesso, injeção, SSRF em URLs de entrada,
+   path traversal, subprocessos sem `shell=True`, segredos fora do git,
+   exposição de dados em logs/erros, limites de tamanho/rate limit,
+   headers de segurança, dependências. Achado fora do escopo do PR vira
+   issue com severidade, não comentário perdido. Referência: auditoria de
+   2026-12-17 (PR #67, issues #64–#66).
