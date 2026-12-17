@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes-leves:
+    name: compileall + pytest (deps leves)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src
+    env:
+      # Os testes importam app.api.routes, que cria engine e app Celery na
+      # importação. Valores descartáveis, sem segredo real e sem conexão:
+      DATABASE_URL: sqlite:///./storage/ci.db
+      REDIS_URL: redis://localhost:6379/0
+      SESSION_SECRET: ci-apenas-para-testes
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: src/requirements-dev.txt
+
+      - name: Instalar dependências leves de teste
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Compilar o pacote
+        run: python -m compileall -q app
+
+      - name: Rodar testes
+        run: python -m pytest -q
