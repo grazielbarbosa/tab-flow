@@ -36,7 +36,7 @@ from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Callable
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import unquote, urljoin, urlparse, urlunparse
 
 ALLOWED_HOSTS = {"cifraclub.com.br", "www.cifraclub.com.br"}
 USER_AGENT = "TabFlow/0.1 (uso pessoal; contato via repositorio do projeto)"
@@ -78,6 +78,11 @@ DAILY_FETCH_LIMIT = 50
 MAX_ATTEMPTS_429 = 2
 MAX_RETRY_AFTER_SECONDS = 300
 ROBOTS_URL = "https://www.cifraclub.com.br/robots.txt"
+# Tetos de leitura: página de cifra e robots são pequenos; resposta maior
+# é erro/abuso, não conteúdo — nunca ler sem limite para a memória.
+MAX_PAGE_BYTES = 5_000_000
+MAX_ROBOTS_BYTES = 262_144
+MAX_REDIRECTS = 5
 
 
 def default_cache_dir() -> Path:
@@ -248,14 +253,70 @@ def parse_cifra_html(html: str, source_url: str | None = None) -> Cifra:
     )
 
 
-def validate_cifra_url(url: str) -> str:
-    parsed = urlparse(url.strip())
+def _validate_fetch_url(url: str, *, require_song_path: bool) -> str:
+    """Valida uma URL que o scraper vai buscar (inicial ou de redirect).
+
+    Só HTTPS nos hosts permitidos, sem userinfo, sem porta diferente de
+    443, sem caracteres de controle/espaço/backslash e sem segmentos
+    ``.``/``..`` (inclusive percent-encoded) no caminho.
+    """
+    candidate = url.strip()
+    if not candidate or any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in candidate):
+        raise CifraScraperError("URL inválida para busca de cifra.")
+    if "\\" in candidate:
+        raise CifraScraperError("URL inválida para busca de cifra.")
+    parsed = urlparse(candidate)
     hostname = (parsed.hostname or "").lower()
     if parsed.scheme != "https" or hostname not in ALLOWED_HOSTS:
         raise CifraScraperError("URL deve ser uma página de cifra do cifraclub.com.br.")
-    if len([p for p in parsed.path.split("/") if p]) < 2:
+    if parsed.username or parsed.password:
+        raise CifraScraperError("URL de cifra não pode conter credenciais.")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise CifraScraperError("URL de cifra com porta inválida.") from exc
+    if port not in (None, 443):
+        raise CifraScraperError("URL de cifra só pode usar a porta 443.")
+    segments = [seg for seg in parsed.path.split("/") if seg]
+    for segment in segments:
+        decoded = unquote(segment)
+        if decoded in (".", "..") or "/" in decoded or "\\" in decoded:
+            raise CifraScraperError("URL de cifra com caminho inválido.")
+    if require_song_path and len(segments) < 2:
         raise CifraScraperError("URL deve apontar para uma música (artista/música).")
-    return url.strip()
+    return candidate
+
+
+def validate_cifra_url(url: str) -> str:
+    return _validate_fetch_url(url, require_song_path=True)
+
+
+class _AllowedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Redirect só para HTTPS/host permitido; o resto é recusado.
+
+    Sem isto, o ``urlopen`` padrão seguiria um 3xx para qualquer host
+    (SSRF via página comprometida/redirect aberto).
+    """
+
+    max_redirections = MAX_REDIRECTS
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        absolute = urljoin(req.full_url, newurl)
+        _validate_fetch_url(absolute, require_song_path=False)
+        return super().redirect_request(req, fp, code, msg, headers, absolute)
+
+
+def _default_opener():
+    return urllib.request.build_opener(_AllowedRedirectHandler()).open
+
+
+def _check_final_url(response, *, require_song_path: bool) -> None:
+    """Defesa em profundidade: a URL final (pós-redirect) também valida."""
+    geturl = getattr(response, "geturl", None)
+    if callable(geturl):
+        final = geturl()
+        if final:
+            _validate_fetch_url(final, require_song_path=require_song_path)
 
 
 @dataclass
@@ -390,7 +451,7 @@ def _retry_after_seconds(headers, clock) -> float | None:
     return max(0.0, when.timestamp() - clock())
 
 
-def _decode(response) -> str:
+def _decode(response, max_bytes: int = MAX_PAGE_BYTES) -> str:
     headers = response.headers
     charset = None
     get_charset = getattr(headers, "get_content_charset", None)
@@ -400,7 +461,17 @@ def _decode(response) -> str:
         content_type = headers.get("Content-Type", "") if headers else ""
         match = re.search(r"charset=([\w-]+)", content_type)
         charset = match.group(1) if match else "utf-8"
-    return response.read().decode(charset, errors="replace")
+    declared = headers.get("Content-Length") if headers else None
+    if declared is not None:
+        try:
+            if int(declared) > max_bytes:
+                raise CifraScraperError("Resposta do Cifra Club grande demais.")
+        except ValueError:
+            pass  # Content-Length ilegível: o teto de leitura abaixo vale
+    body = response.read(max_bytes + 1)
+    if len(body) > max_bytes:
+        raise CifraScraperError("Resposta do Cifra Club grande demais.")
+    return body.decode(charset, errors="replace")
 
 
 def _load_robots(cache_dir: Path, gate: _FetchGate, opener, clock, timeout: int):
@@ -420,7 +491,8 @@ def _load_robots(cache_dir: Path, gate: _FetchGate, opener, clock, timeout: int)
         request = urllib.request.Request(ROBOTS_URL, headers={"User-Agent": USER_AGENT})
         try:
             with opener(request, timeout=timeout) as response:
-                text = _decode(response)
+                _check_final_url(response, require_song_path=False)
+                text = _decode(response, MAX_ROBOTS_BYTES)
         except Exception as exc:
             if cached_text is None:
                 raise CifraScraperError(
@@ -457,7 +529,7 @@ def fetch_cifra(
     """
     normalized = normalize_cifra_url(url)
     cache_path = Path(cache_dir) if cache_dir is not None else default_cache_dir()
-    opener = _opener or urllib.request.urlopen
+    opener = _opener or _default_opener()
     clock = _clock or time.time
     sleep = _sleep or time.sleep
     rng = _rng or random
@@ -495,6 +567,7 @@ def fetch_cifra(
             request = urllib.request.Request(normalized, headers=headers)
             try:
                 with opener(request, timeout=timeout) as response:
+                    _check_final_url(response, require_song_path=True)
                     html = _decode(response)
                     new_entry = _CacheEntry(
                         html=html,

@@ -16,6 +16,7 @@ from app.core.observability import (
     stage_timer,
 )
 from app.models.track import Track, TrackStatus
+from app.core.paths import confined_path, validate_video_id
 from app.services.audio_processor import RetryableAudioError
 from app.worker.celery_app import celery_app
 
@@ -64,9 +65,18 @@ def load_cached_result(track: Track) -> dict:
     ``track.tabs_text`` e as marcações automáticas de solo de
     ``track.solo_markers`` (ambas persistidas no pipeline).
     """
+    # video_id do banco não é caminho confiável: valida e confina sob o
+    # storage_root (mesma regra de audio_processor.storage_paths).
     root = Path(settings.storage_root)
-    output_dir = root / "output" / (track.video_id or "")
-    midi_dir = root / "midi" / (track.video_id or "")
+    if track.video_id:
+        validate_video_id(track.video_id)
+        output_dir = confined_path(root, "output", track.video_id)
+        midi_dir = confined_path(root, "midi", track.video_id)
+        raw_path = confined_path(root, "raw", f"{track.video_id}.wav")
+    else:
+        output_dir = confined_path(root, "output")
+        midi_dir = confined_path(root, "midi")
+        raw_path = confined_path(root, "raw", "None.wav")
     mxl_paths = sorted(output_dir.glob("*.mxl")) if output_dir.exists() else []
     midi_paths = sorted(midi_dir.rglob("*.mid")) if midi_dir.exists() else []
     if track.youtube_url and not mxl_paths:
@@ -76,7 +86,7 @@ def load_cached_result(track: Track) -> dict:
             output_dir,
         )
     return {
-        "raw": root / "raw" / f"{track.video_id}.wav",
+        "raw": raw_path,
         "midi": midi_paths,
         "mxl": mxl_paths,
         "output": output_dir,

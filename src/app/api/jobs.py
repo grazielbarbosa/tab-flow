@@ -41,6 +41,8 @@ ACTIVE_STATUSES = (
 )
 TERMINAL_STATUSES = (TrackStatus.COMPLETED, TrackStatus.FAILED, TrackStatus.CANCELLED)
 REPROCESS_STEPS = ("cifra", "audio", "publicacao")
+# Teto da lista de ativas devolvida (contagens continuam exatas).
+MAX_QUEUE_ACTIVE = 500
 
 
 class CancelResponse(BaseModel):
@@ -191,6 +193,8 @@ def queue_overview(db: Session, now: datetime | None = None) -> QueueResponse:
         if track.status == TrackStatus.PENDING:
             pending_position += 1
             position = pending_position
+        if len(active) >= MAX_QUEUE_ACTIVE:
+            continue
         active.append(
             QueueItem(
                 track_id=track.id,

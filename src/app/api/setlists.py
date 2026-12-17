@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -33,6 +33,10 @@ from app.services.transposition import (
 router = APIRouter(tags=["setlists"])
 
 KEY_PATTERN = re.compile(r"^[A-G](?:#|b)?m?$")
+
+# Tetos (OWASP): repertório de culto tem dezenas de músicas, não milhares.
+MAX_SETLIST_ITEMS = 500
+MAX_LIST_LIMIT = 500
 
 
 def _validate_key(value: str | None) -> str | None:
@@ -58,7 +62,7 @@ class SetlistItemCreate(BaseModel):
     track_id: int
     execution_key: str | None = None
     capo: int | None = Field(default=None, ge=0, le=12)
-    position: int | None = Field(default=None, ge=0)
+    position: int | None = Field(default=None, ge=0, le=MAX_SETLIST_ITEMS)
 
     _check_key = field_validator("execution_key")(_validate_key)
 
@@ -71,7 +75,7 @@ class SetlistItemUpdate(BaseModel):
 
 
 class ReorderRequest(BaseModel):
-    item_ids: list[int]
+    item_ids: list[int] = Field(max_length=MAX_SETLIST_ITEMS)
 
 
 class SetlistItemResponse(BaseModel):
@@ -173,11 +177,17 @@ def create_setlist(payload: SetlistCreate, db: Session = Depends(get_db)):
 
 
 @router.get("/setlists", response_model=list[SetlistResponse])
-def list_setlists(db: Session = Depends(get_db)):
+def list_setlists(
+    limit: int = Query(default=100, ge=1, le=MAX_LIST_LIMIT),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
     setlists = db.scalars(
         select(Setlist)
         .options(selectinload(Setlist.items))
         .order_by(Setlist.event_date.desc().nullslast(), Setlist.id.desc())
+        .limit(limit)
+        .offset(offset)
     ).all()
     return [_setlist_response(s, with_items=False) for s in setlists]
 
@@ -213,6 +223,8 @@ def delete_setlist(setlist_id: int, db: Session = Depends(get_db)):
 )
 def add_item(setlist_id: int, payload: SetlistItemCreate, db: Session = Depends(get_db)):
     setlist = _get_setlist(db, setlist_id)
+    if len(setlist.items) >= MAX_SETLIST_ITEMS:
+        raise HTTPException(status_code=422, detail="Setlist cheia demais")
     if db.get(Track, payload.track_id) is None:
         raise HTTPException(status_code=404, detail="Música não encontrada")
     items = sorted(setlist.items, key=lambda i: (i.position, i.id))
