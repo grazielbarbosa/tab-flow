@@ -1,5 +1,6 @@
 import logging
 import shutil
+import sys
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -47,7 +48,9 @@ def download_audio(track: Track, raw_path: Path) -> None:
     try:
         result = run_command(
             [
-                "yt-dlp",
+                sys.executable,
+                "-m",
+                "yt_dlp",
                 "--no-overwrites",
                 "--extract-audio",
                 "--audio-format",
@@ -75,7 +78,7 @@ def separate_stems(raw_path: Path, stems_out: Path, stems_dir: Path, video_id: s
         return
 
     run_command(
-        ["python", "-m", "demucs.separate", "-n", "htdemucs", str(raw_path), "-o", str(stems_out)],
+        [sys.executable, "-m", "demucs.separate", "-n", "htdemucs", str(raw_path), "-o", str(stems_out)],
         timeout=settings.subprocess_timeout_seconds,
     )
 
@@ -106,7 +109,15 @@ def transcribe_stems(track: Track, raw_path: Path, stems_dir: Path, midi_dir: Pa
             ["basic-pitch", str(stem_midi_dir), str(stem_wav)],
             timeout=settings.subprocess_timeout_seconds,
         )
-        midi_paths.extend(sorted(stem_midi_dir.glob("*.mid")))
+        stem_midis = sorted(stem_midi_dir.glob("*.mid"))
+        if not stem_midis:
+            # A CLI do Basic Pitch captura a própria exceção, imprime o
+            # traceback e sai com código 0: sem esta conferência, a falha
+            # viraria "sem tablatura" silenciosa (validação #6, 2026-12-17).
+            raise RuntimeError(
+                f"Basic Pitch não gerou MIDI para o stem {stem} em {stem_midi_dir}"
+            )
+        midi_paths.extend(stem_midis)
 
     mxl_paths: list[Path] = []
     tabs: list[str] = []
@@ -173,6 +184,61 @@ def process_audio(track: Track, db: Session) -> dict[str, Any]:
     return result
 
 
+def _sanitize_notes_for_tablature(
+    notes: list[Note], tuning: tuple[int, ...], *, bass: bool = False
+) -> tuple[list[Note], int]:
+    """Remove notas que impediriam a tablatura inteira de ser gerada.
+
+    A transcrição real do Basic Pitch traz outliers (validação #6,
+    2026-12-17: baixo com MIDI 23 e 74; stem "other" com acorde de
+    8 notas simultâneas e pitch até 103). ``generate_tablature`` é
+    estrito de propósito e levanta ``TablatureError``; sem sanitizar,
+    um outlier apaga a tablatura da música toda. Aqui, por ataque:
+    notas fora do alcance da afinação (casa 0..24) são omitidas e,
+    quando o ataque não cabe em cordas distintas, mantém-se um
+    subconjunto tocável — no baixo, as notas mais graves (fundamental);
+    na guitarra, as mais agudas (linha principal). Retorna as notas
+    mantidas e quantas foram omitidas, para o rodapé declarar a perda.
+    """
+    max_fret = 24
+    attacks: dict[float, dict[int, Note]] = {}
+    for note in notes:
+        by_pitch = attacks.setdefault(note.start_beats, {})
+        current = by_pitch.get(note.pitch_midi)
+        if current is None or note.duration_beats > current.duration_beats:
+            by_pitch[note.pitch_midi] = note
+
+    kept: list[Note] = []
+    omitted = 0
+    for start in sorted(attacks):
+        candidates = sorted(
+            attacks[start].values(),
+            key=lambda note: note.pitch_midi,
+            reverse=not bass,
+        )
+        used_strings: set[int] = set()
+        for note in candidates:
+            # Mesmas opções que generate_tablature considera (3 casas
+            # mais baixas), para o subconjunto mantido ser atribuível.
+            options = sorted(
+                (
+                    (note.pitch_midi - open_pitch, string)
+                    for string, open_pitch in enumerate(tuning)
+                    if 0 <= note.pitch_midi - open_pitch <= max_fret
+                )
+            )[:3]
+            chosen = next(
+                (string for _, string in options if string not in used_strings),
+                None,
+            )
+            if chosen is None:
+                omitted += 1
+                continue
+            used_strings.add(chosen)
+            kept.append(note)
+    return kept, omitted
+
+
 def format_tabs(score: music21.stream.Score, bass: bool = False) -> str:
     """Tablatura ASCII por corda/casa a partir das notas (incl. acordes) do score."""
     notes: list[Note] = []
@@ -188,10 +254,20 @@ def format_tabs(score: music21.stream.Score, bass: bool = False) -> str:
             )
     if not notes:
         return "(sem notas transcritas)"
+    tuning = BASS_TUNING if bass else GUITAR_TUNING
+    playable, omitted = _sanitize_notes_for_tablature(notes, tuning, bass=bass)
+    if not playable:
+        return "(tablatura não gerada: nenhuma nota dentro do alcance do instrumento)"
     try:
-        return generate_tablature(notes, tuning=BASS_TUNING if bass else GUITAR_TUNING)
+        tab = generate_tablature(playable, tuning=tuning)
     except TablatureError as exc:
         return f"(tablatura não gerada: {exc})"
+    if omitted:
+        tab += (
+            f"\n({omitted} nota(s) da transcrição omitida(s) por estarem fora "
+            "do alcance do instrumento ou excederem as cordas no ataque)"
+        )
+    return tab
 
 
 # ---------------------------------------------------------------------------

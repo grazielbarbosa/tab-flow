@@ -86,3 +86,15 @@ def test_casas_com_dois_digitos_alinhadas():
     notes = [Note(76, 0), Note(64, 1)]  # E5 casa 12 da e; E4 solta
     tab = generate_tablature(notes)
     assert _lines(tab)["e"] == "e|-12-00-|"
+
+
+def test_musica_longa_quebra_em_sistemas_de_largura_limitada():
+    # Regressão da validação #6: sem quebra, uma música real gerava
+    # uma linha por corda com milhares de caracteres (estourava o PDF).
+    notes = [Note(64, beat / 2) for beat in range(400)]  # 50 compassos
+    tab = generate_tablature(notes, beats_per_bar=4)
+    lines = tab.splitlines()
+    assert all(len(line) <= 100 for line in lines)
+    # Mais de um sistema: blocos de 6 linhas separados por linha em branco.
+    assert tab.count("\n\n") >= 1
+    assert lines[0].startswith("e|")
