@@ -11,6 +11,12 @@
 > mesmo PR. Spec desatualizada é defeito.** O histórico vive na
 > documentação do repositório, não na memória de conversa do assistente.
 > Ver regras em `AGENTS.md`.
+>
+> **Premissa permanente (2026-12-20): branch mergeada deve ser
+> deletada** — remota e local, quando aplicável, após o merge
+> confirmado. Branch com trabalho não mergeado nunca é deletada por
+> esta regra; o registro é o commit de merge, o PR e a issue. Regra
+> permanente nº 4 em `AGENTS.md`.
 
 ## 1. Problema e produto
 
