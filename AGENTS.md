@@ -119,3 +119,8 @@ declara isso explicitamente e por quê.
    headers de segurança, dependências. Achado fora do escopo do PR vira
    issue com severidade, não comentário perdido. Referência: auditoria de
    2026-12-17 (PR #67, issues #64–#66).
+4. **Branch mergeada deve ser deletada** (premissa do dono, 2026-12-20,
+   válida para todos os projetos). Após o merge confirmado, deletar a
+   branch mergeada — remota e local, quando aplicável. Branch com
+   trabalho não mergeado nunca é deletada por esta regra. O registro do
+   trabalho é o commit de merge, o PR e a issue, não a branch.
