@@ -20,6 +20,7 @@ from app.models import setlist as _setlist_models  # noqa: F401
 from app.api.routes import router
 from app.core.config import settings
 from app.core.database import engine, ensure_schema, get_db
+from app.core.rate_limit import RateLimitMiddleware
 from app.core.observability import (
     configure_logging,
     correlation,
@@ -185,6 +186,14 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="TabFlow MIR Pipeline", lifespan=lifespan)
+# Rate limit (#65) é o middleware mais interno: a resposta 429 ainda
+# passa pelos headers de segurança e pelo request-id, que são externos.
+app.add_middleware(
+    RateLimitMiddleware,
+    mutating_limit=settings.rate_limit_mutating_per_window,
+    expensive_limit=settings.rate_limit_expensive_per_window,
+    window_seconds=settings.rate_limit_window_seconds,
+)
 app.add_middleware(
     SessionMiddleware,
     secret_key=settings.session_secret,

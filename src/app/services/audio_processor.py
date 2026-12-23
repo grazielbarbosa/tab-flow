@@ -54,6 +54,12 @@ def download_audio(track: Track, raw_path: Path) -> None:
                 "-m",
                 "yt_dlp",
                 "--no-playlist",
+                # Tetos de custo (#65): vídeo acima da duração/tamanho é
+                # recusado pelo próprio yt-dlp, sem baixar.
+                "--match-filter",
+                f"duration <= {settings.max_video_duration_seconds}",
+                "--max-filesize",
+                f"{settings.max_video_filesize_mb}M",
                 "--no-overwrites",
                 "--extract-audio",
                 "--audio-format",
@@ -70,6 +76,18 @@ def download_audio(track: Track, raw_path: Path) -> None:
         )
     except (RetryableAudioError, RuntimeError) as exc:
         raise RetryableAudioError(f"yt-dlp failed for {track.video_id}") from exc
+
+    if not raw_path.exists():
+        # O yt-dlp sai com código 0 ao pular vídeo fora do match-filter/
+        # max-filesize: sem esta conferência, a recusa viraria falha
+        # obscura no Demucs. Erro não-retryable: repetir não muda a
+        # duração/tamanho do vídeo.
+        raise RuntimeError(
+            "Vídeo recusado pelos limites de download "
+            f"(duração máx. {settings.max_video_duration_seconds}s, "
+            f"tamanho máx. {settings.max_video_filesize_mb} MB) "
+            "ou sem áudio disponível; nada foi baixado."
+        )
 
     title = (result.stdout or "").strip().splitlines()
     if title and not track.title:

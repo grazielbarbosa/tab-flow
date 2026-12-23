@@ -9,6 +9,7 @@ mesmo quando falha — sem conferência, a falha viraria silêncio.
 """
 
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -101,6 +102,10 @@ def test_download_e_demucs_usam_o_python_do_processo(monkeypatch, tmp_path):
 
     def fake_run(command, timeout=None):
         commands.append(command)
+        if "--output" in command:
+            # download_audio confere o arquivo gerado (#65).
+            template = command[command.index("--output") + 1]
+            Path(template.replace("%(ext)s", "wav")).write_bytes(b"fake")
         return SimpleNamespace(stdout="Título\n")
 
     monkeypatch.setattr(ap, "run_command", fake_run)
