@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # SESSION_SECRET fraco é falha de subida, não aviso: a sessão assinada
@@ -33,6 +33,19 @@ class Settings(BaseSettings):
     allow_insecure_session_secret: bool = False
     session_https_only: bool = False
     subprocess_timeout_seconds: int = 3600
+    # Rate limiting/cotas (issue #65): tetos por IP numa janela deslizante
+    # e cota de músicas ativas/pendentes. Valores de uso pessoal; subir
+    # via env se o uso legítimo esbarrar neles. Todos positivos — zero ou
+    # negativo é erro de configuração e recusa a subida.
+    rate_limit_window_seconds: int = Field(default=60, gt=0)
+    rate_limit_mutating_per_window: int = Field(default=60, gt=0)
+    rate_limit_expensive_per_window: int = Field(default=10, gt=0)
+    max_active_jobs: int = Field(default=20, gt=0)
+    # Tetos do yt-dlp (#65): vídeo de horas não consome disco/CPU do
+    # worker. 30 min cobre música de louvor com folga; 500 MB é teto do
+    # arquivo baixado antes da extração do áudio.
+    max_video_duration_seconds: int = Field(default=1800, gt=0)
+    max_video_filesize_mb: int = Field(default=500, gt=0)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

@@ -14,6 +14,10 @@ class FakeQuery:
     def first(self):
         return self._result
 
+    def scalar(self):
+        # Cota de jobs (#65): nenhuma música ativa neste fake.
+        return 0
+
 
 class FakeDB:
     def __init__(self):

@@ -51,6 +51,11 @@ docker compose up --build
 - `SESSION_SECRET` (obrigatória no Compose; use um segredo forte em produção)
 - `SESSION_HTTPS_ONLY` (padrão: `false`; use `true` em produção com HTTPS)
 - `SUBPROCESS_TIMEOUT_SECONDS` (padrão: `3600`)
+- `RATE_LIMIT_WINDOW_SECONDS` / `RATE_LIMIT_MUTATING_PER_WINDOW` /
+  `RATE_LIMIT_EXPENSIVE_PER_WINDOW` / `MAX_ACTIVE_JOBS` /
+  `MAX_VIDEO_DURATION_SECONDS` / `MAX_VIDEO_FILESIZE_MB` (padrões
+  `60`/`60`/`10`/`20`/`1800`/`500`; rate limit por IP, cota de jobs e
+  tetos do yt-dlp — issue #65)
 
 O Compose define banco, Redis, armazenamento, sessão e caminhos OAuth para API e worker. Crie `.env` a partir de `.env.example` e forneça `src/client_secret.json` externamente; nunca versione segredos.
 

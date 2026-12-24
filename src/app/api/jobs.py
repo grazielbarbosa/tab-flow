@@ -23,22 +23,17 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.job_quota import ACTIVE_STATUSES, ensure_job_quota
 from app.models.track import Track, TrackStatus
 from app.worker.celery_app import celery_app
 
 router = APIRouter()
 
 TASK_NAME = "app.worker.tasks.process_track_pipeline"
-ACTIVE_STATUSES = (
-    TrackStatus.PENDING,
-    TrackStatus.DOWNLOADING,
-    TrackStatus.SEPARATING,
-    TrackStatus.TRANSCRIBING,
-    TrackStatus.UPLOADING,
-)
 TERMINAL_STATUSES = (TrackStatus.COMPLETED, TrackStatus.FAILED, TrackStatus.CANCELLED)
 REPROCESS_STEPS = ("cifra", "audio", "publicacao")
 # Teto da lista de ativas devolvida (contagens continuam exatas).
@@ -139,6 +134,9 @@ def reprocess_track(
     if from_step == "publicacao" and not (track.youtube_url or track.cifra_sections):
         raise HTTPException(status_code=422, detail="Nada para publicar ainda")
 
+    # Cota de jobs (#65): reprocesso também enfileira trabalho caro.
+    ensure_job_quota(db)
+
     if from_step == "cifra":
         track.cifra_sections = None
     track.status = TrackStatus.PENDING
@@ -174,27 +172,35 @@ def _elapsed_seconds(moment: datetime | None, now: datetime) -> float:
 
 
 def queue_overview(db: Session, now: datetime | None = None) -> QueueResponse:
-    """Contagem por status + ativas ordenadas por criação (escala pessoal)."""
-    now = now or datetime.now(timezone.utc)
-    tracks = sorted(
-        db.query(Track).all(),
-        key=lambda t: (t.created_at is None, t.created_at, t.id),
-    )
-    counts = {status_.value: 0 for status_ in TrackStatus}
-    for track in tracks:
-        counts[track.status.value] = counts.get(track.status.value, 0) + 1
+    """Contagem por status (GROUP BY) + ativas ordenadas por criação.
 
+    #65: nada de carregar a tabela inteira para contar — contagens vêm
+    agregadas do banco e a lista de ativas já nasce filtrada e limitada.
+    """
+    now = now or datetime.now(timezone.utc)
+    counts = {status_.value: 0 for status_ in TrackStatus}
+    for status_value, total in (
+        db.query(Track.status, func.count(Track.id))
+        .group_by(Track.status)
+        .all()
+    ):
+        key = status_value.value if hasattr(status_value, "value") else status_value
+        counts[key] = total
+
+    tracks = (
+        db.query(Track)
+        .filter(Track.status.in_(ACTIVE_STATUSES))
+        .order_by(Track.created_at.asc(), Track.id.asc())
+        .limit(MAX_QUEUE_ACTIVE)
+        .all()
+    )
     active: list[QueueItem] = []
     pending_position = 0
     for track in tracks:
-        if track.status not in ACTIVE_STATUSES:
-            continue
         position = None
         if track.status == TrackStatus.PENDING:
             pending_position += 1
             position = pending_position
-        if len(active) >= MAX_QUEUE_ACTIVE:
-            continue
         active.append(
             QueueItem(
                 track_id=track.id,
