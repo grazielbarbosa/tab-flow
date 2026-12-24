@@ -52,7 +52,7 @@ def test_session_secret_fraco_recusado(secret):
 
 def test_session_secret_forte_aceito():
     settings = Settings(
-        _env_file=None, session_secret="k7f2-9dQp_zX4mNv8sRt1wYb6cH3jL5aE0u"
+        _env_file=None, session_secret="segredo-fake-de-teste-nao-usar-em-producao-123"
     )
     assert settings.session_secret
 
