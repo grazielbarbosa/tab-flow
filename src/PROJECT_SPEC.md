@@ -134,6 +134,20 @@ ordem e tom por item. Alembic 0001–0004 (`docs/migracoes.md`).
 - **CI ativo desde 2026-12-17:** `.github/workflows/ci.yml` roda
   `compileall` + pytest (deps leves, Python 3.11) em push/PR para
   `main`; primeiro run verde em 30s; issue #11 fechada.
+- **Dependabot configurado (issue #73):** `.github/dependabot.yml`
+  cobre `pip` em `/src` (`requirements.txt` + `requirements-dev.txt`) e
+  `github-actions`, cadência semanal, limite conservador de PRs abertos
+  e **sem auto-merge** — PR do Dependabot é revisado pelo dono, com
+  atenção às restrições do pipeline de áudio (Python 3.11,
+  `tensorflow<2.15.1`). Pinagem/lock continua sendo a #66. Pendentes da
+  #73, só pelo dono: workflow do gitleaks commitado na branch do PR
+  (a integração do agente não tem permissão `workflows`), toggles do
+  Dependabot/dependency graph e do secret scanning nativo no painel
+  (o repositório é público para leitura desde 2026-12-15, então o
+  secret scanning nativo está disponível — corrigido na publicação
+  deste backlog em 2026-12-24), scan do histórico completo e, por
+  último, o ruleset "Protect main" exigindo os checks do CI e do
+  gitleaks.
 - Credenciais fora da imagem, via secrets/`.env`, nunca versionadas.
 
 ## 7. Segurança (OWASP)
@@ -192,7 +206,12 @@ autenticação na API: não expor na internet sem a proteção da #64.
 ## 8. Estado e pendências
 
 - Abertas: épico #1; validação real #6 (destrava #8/#19/#24); deploy
-  #25; segurança #64/#65/#66.
+  #25; segurança #64/#66; endurecimento do repositório #73 (Dependabot
+  neste PR; painel/ruleset/gitleaks com o dono); governança #74
+  (alinhamento de premissas) e estudo de publicação na Cloudflare #75.
+  #65 (rate limiting/cotas) implementada no PR #76, aguardando
+  revisão/merge do dono. #71 fechada com a evidência do PR #72
+  mergeado.
 - Validação real em 2026-12-17 (“Colossenses e Suas Linhas de Amor”):
   áudio ponta a ponta rodou (yt-dlp, Demucs, Basic Pitch via ONNX,
   music21, solo, harmonia, qualidade, PDF); cifra real bloqueada por
