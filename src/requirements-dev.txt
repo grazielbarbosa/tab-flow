@@ -31,4 +31,5 @@ python-multipart>=0.0.37,<1
 google-api-python-client>=2,<3
 google-auth-oauthlib>=1.6.0,<2
 google-auth-httplib2>=0.4.4,<1
-numpy>=1.26,<3
+# numpy 2.5+ exige Python >=3.12; o projeto é 3.11 (basic-pitch/tensorflow).
+numpy>=1.26,<2.5
