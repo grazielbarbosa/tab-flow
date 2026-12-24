@@ -19,7 +19,7 @@
 #
 # Faixas compatíveis em vez de pin exato: o pin reproduzível vem do lock
 # gerado e validado conforme o plano em docs/dependencias.md.
-pytest>=8,<9
+pytest>=9.2.0,<10
 fastapi>=0.115,<1
 pydantic>=2,<3
 pydantic-settings>=2,<3
