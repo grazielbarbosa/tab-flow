@@ -18,6 +18,13 @@ if len(os.environ.get("SESSION_SECRET", "")) < 32:
     # validador de produção o recusaria, então os testes usam o deles.
     os.environ["SESSION_SECRET"] = "test-only-disposable-secret-0123456789abcdef"
 
+# A suíte inteira bate na API pelo mesmo IP de teste (TestClient): sem
+# isto, o rate limit de produção (#65) barraria testes legítimos no meio
+# da corrida. Os testes do limiter instanciam o middleware com tetos
+# próprios; aqui só o ambiente de teste sobe os tetos.
+os.environ.setdefault("RATE_LIMIT_MUTATING_PER_WINDOW", "100000")
+os.environ.setdefault("RATE_LIMIT_EXPENSIVE_PER_WINDOW", "100000")
+
 for _name in ("librosa", "music21"):
     if _name not in sys.modules and importlib.util.find_spec(_name) is None:
         sys.modules[_name] = types.ModuleType(_name)

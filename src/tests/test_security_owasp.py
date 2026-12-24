@@ -254,6 +254,9 @@ def test_yt_dlp_sem_playlist_e_com_separador(monkeypatch, tmp_path):
 
     def fake_run(command, timeout=None):
         captured["command"] = command
+        # download_audio confere o arquivo gerado (#65).
+        template = command[command.index("--output") + 1]
+        Path(template.replace("%(ext)s", "wav")).write_bytes(b"fake")
         return types.SimpleNamespace(stdout="Título\n")
 
     monkeypatch.setattr(audio_processor, "run_command", fake_run)

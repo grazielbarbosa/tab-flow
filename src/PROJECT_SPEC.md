@@ -109,7 +109,14 @@ ordem e tom por item. Alembic 0001–0004 (`docs/migracoes.md`).
 - `POST /api/tracks` (202); `GET /api/tracks/{id}`; `GET .../pdf`.
 - `GET/PUT /api/tracks/{id}/sections` (409 durante processamento; PUT
   enfileira regeneração do Doc).
-- Fila: cancelar, reprocessar por etapa, `GET /api/queue`.
+- Fila: cancelar, reprocessar por etapa, `GET /api/queue` (contagens
+  agregadas via `GROUP BY`, ativas filtradas/limitadas no banco).
+- Rate limit por IP nos endpoints mutáveis (#65): janela deslizante em
+  memória, tier caro (criar/reprocessar/regenerar Doc) com teto menor
+  que o mutável geral; estouro é 429 com `Retry-After`. Cota de músicas
+  ativas/pendentes na criação e no reprocesso (429 com `Retry-After`
+  quando cheia; duplicata devolve a existente sem consumir cota).
+  Tetos configuráveis por env (ver `AGENTS.md`).
 - `GET /api/library` (busca sem acento/caixa, paginação).
 - Setlists: CRUD, reordenação, `POST /api/setlists/{id}/document`.
 - Google: auth/callback (`state` em sessão assinada), status, desconectar.
@@ -159,9 +166,16 @@ Revisão OWASP em 2026-12-17. Estado e regras permanentes:
   só em `127.0.0.1:8000` e a API **não deve ser exposta** (rede local ou
   internet) antes de autenticação/proteção obrigatória — decisão
   registrada em issue própria, ligada ao deploy OCI (#25), junto com
-  CSRF/TrustedHost. Rate limiting/cotas, pinagem de dependências,
-  container não-root, Redis com senha, Actions por SHA e
-  `/health`/`/docs` protegidos em produção também são issues próprias.
+  CSRF/TrustedHost. Pinagem de dependências, container não-root, Redis
+  com senha, Actions por SHA e `/health`/`/docs` protegidos em produção
+  também são issues próprias.
+- **Rate limiting/cotas (#65, implementado aguardando merge):** limite
+  por IP do socket nos endpoints mutáveis (janela deslizante em memória,
+  por processo; `X-Forwarded-For` ignorado sem proxy confiável — rever
+  junto com a #64 no deploy), cota de jobs ativos e tetos do yt-dlp
+  (`--match-filter duration`, `--max-filesize`; vídeo recusado vira erro
+  claro não-retryable, sem baixar). Escalar para réplicas/workers exige
+  mover o limiter para o Redis antes.
 - **`SESSION_SECRET` forte ou não sobe:** ausente, placeholder conhecido,
   repetido ou com menos de 32 caracteres recusa a subida da API e do
   worker. Exceção só explícita de teste local
@@ -207,10 +221,11 @@ autenticação na API: não expor na internet sem a proteção da #64.
 
 - Abertas: épico #1; validação real #6 (destrava #8/#19/#24); deploy
   #25; segurança #64/#66; endurecimento do repositório #73 (Dependabot
-  neste PR; painel/ruleset/gitleaks com o dono); governança #74
-  (alinhamento de premissas) e estudo de publicação na Cloudflare #75.
-  #65 (rate limiting/cotas) implementada no PR #76, aguardando
-  revisão/merge do dono. #71 fechada com a evidência do PR #72
+  mergeado no PR #77 em 2026-12-24; painel/ruleset/gitleaks com o
+  dono); governança #74 (alinhamento de premissas) e estudo de
+  publicação na Cloudflare #75. #65 (rate limiting/cotas) implementada
+  neste PR (#76), aguardando revisão/merge do dono — fecha com
+  evidência após o merge. #71 fechada com a evidência do PR #72
   mergeado.
 - Validação real em 2026-12-17 (“Colossenses e Suas Linhas de Amor”):
   áudio ponta a ponta rodou (yt-dlp, Demucs, Basic Pitch via ONNX,

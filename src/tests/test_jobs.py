@@ -18,10 +18,11 @@ def _install_stubs():
     fastapi = types.ModuleType("fastapi")
 
     class HTTPException(Exception):
-        def __init__(self, status_code, detail):
+        def __init__(self, status_code, detail, headers=None):
             super().__init__(detail)
             self.status_code = status_code
             self.detail = detail
+            self.headers = headers
 
     class APIRouter:
         def _decorator(self, *args, **kwargs):
@@ -48,6 +49,9 @@ def _install_stubs():
     orm = types.ModuleType("sqlalchemy.orm")
     orm.Session = object
     sqlalchemy.orm = orm
+    # func.count(...) da contagem agregada da fila (#65): o FakeDB
+    # distingue a query de contagem pelo nº de argumentos.
+    sqlalchemy.func = types.SimpleNamespace(count=lambda column: ("count", column))
 
     src = Path(__file__).resolve().parents[1]
     for name, rel in (
@@ -77,7 +81,32 @@ def _install_stubs():
         CANCELLED = "CANCELLED"
 
     track_mod.TrackStatus = TrackStatus
-    track_mod.Track = object
+
+    class _FakeColumn:
+        def in_(self, values):
+            return ("in", tuple(values))
+
+        def asc(self):
+            return self
+
+    class Track:
+        status = _FakeColumn()
+        created_at = _FakeColumn()
+        id = _FakeColumn()
+
+    track_mod.Track = Track
+
+    # Cota de jobs (#65): stub sem efeito aqui — a cota real é testada
+    # com banco de verdade em test_rate_limit_quota.py.
+    quota_mod = types.ModuleType("app.core.job_quota")
+    quota_mod.ACTIVE_STATUSES = (
+        TrackStatus.PENDING,
+        TrackStatus.DOWNLOADING,
+        TrackStatus.SEPARATING,
+        TrackStatus.TRANSCRIBING,
+        TrackStatus.UPLOADING,
+    )
+    quota_mod.ensure_job_quota = lambda db, max_active=None: None
 
     celery_mod = types.ModuleType("app.worker.celery_app")
     celery_mod.celery_app = None  # testes injetam o fake explicitamente
@@ -89,6 +118,7 @@ def _install_stubs():
             "sqlalchemy": sqlalchemy,
             "sqlalchemy.orm": orm,
             "app.core.database": database,
+            "app.core.job_quota": quota_mod,
             "app.models.track": track_mod,
             "app.worker.celery_app": celery_mod,
         }
@@ -134,11 +164,42 @@ class FakeCelery:
 
 
 class FakeQuery:
+    """Emula só o encadeamento usado pela fila agregada (#65).
+
+    A semântica SQL de verdade (GROUP BY/filtro/limite) é testada com
+    SQLite real em test_rate_limit_quota.py; aqui o fake devolve o que o
+    banco devolveria para os tracks do cenário.
+    """
+
     def __init__(self, items):
-        self._items = items
+        self._items = list(items)
+        self._limit = None
+
+    def group_by(self, *args):
+        return self
+
+    def filter(self, *args):
+        active = {
+            TrackStatus.PENDING,
+            TrackStatus.DOWNLOADING,
+            TrackStatus.SEPARATING,
+            TrackStatus.TRANSCRIBING,
+            TrackStatus.UPLOADING,
+        }
+        self._items = [t for t in self._items if t.status in active]
+        return self
+
+    def order_by(self, *args):
+        self._items.sort(key=lambda t: (t.created_at, t.id))
+        return self
+
+    def limit(self, value):
+        self._limit = value
+        return self
 
     def all(self):
-        return list(self._items)
+        items = self._items
+        return items[: self._limit] if self._limit is not None else list(items)
 
 
 class FakeDB:
@@ -149,7 +210,13 @@ class FakeDB:
     def get(self, model, track_id):
         return self.tracks.get(track_id)
 
-    def query(self, model):
+    def query(self, *args):
+        if len(args) > 1:
+            # query(Track.status, func.count(Track.id)).group_by(...)
+            counts = {}
+            for track in self.tracks.values():
+                counts[track.status] = counts.get(track.status, 0) + 1
+            return FakeQuery(list(counts.items()))
         return FakeQuery(self.tracks.values())
 
     def commit(self):

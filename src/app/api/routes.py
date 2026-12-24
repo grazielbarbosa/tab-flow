@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.job_quota import ensure_job_quota
 from app.models.track import Track, TrackStatus
 from app.services.cifra_scraper import CifraScraperError, validate_cifra_url
 from app.worker.celery_app import celery_app
@@ -164,6 +165,10 @@ def create_track(payload: TrackCreate, db: Session = Depends(get_db)):
     existing = find_existing(db, video_id, cifra_url, text_hash)
     if existing:
         return track_response(existing)
+
+    # Cota de jobs (#65): duplicata devolve a existente sem consumir
+    # cota; música nova só entra se a fila não estiver cheia.
+    ensure_job_quota(db)
 
     track = Track(
         youtube_url=canonical_url,
