@@ -1,0 +1,23 @@
+# Dependabot (issue #73): alertas/atualizações sem auto-merge.
+# PR do Dependabot é revisado e mergeado pelo dono como qualquer outro.
+# Atenção às restrições do pipeline de áudio (Python 3.11,
+# tensorflow<2.15.1 via basic-pitch): bump incompatível não entra só
+# porque o CI leve passou — ver docs/dependencias.md e a issue #66
+# (pinagem/lock continua sendo dela; isto aqui só detecta/atualiza).
+version: 2
+updates:
+  # Cobre src/requirements.txt e src/requirements-dev.txt.
+  - package-ecosystem: "pip"
+    directory: "/src"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"
