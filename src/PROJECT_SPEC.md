@@ -17,6 +17,15 @@
 > confirmado. Branch com trabalho não mergeado nunca é deletada por
 > esta regra; o registro é o commit de merge, o PR e a issue. Regra
 > permanente nº 4 em `AGENTS.md`.
+>
+> **Processo (2026-12-25, issue #74):** conferir PRs/issues/merges
+> antes de afirmar estado ou refazer trabalho; nenhum agente mergeia o
+> próprio PR; issue de tela só fecha com print do dono no aparelho
+> real; evidência registrada antes de fechar issue, com validação
+> sintética separada de real; dependências bloqueantes explícitas e
+> PRs que editam Spec/`docs/changes/` sequenciados; backlog local não
+> publicado é publicado antes de issue nova nos mesmos arquivos.
+> Regras permanentes nº 5–10 em `AGENTS.md`.
 
 ## 1. Problema e produto
 
@@ -147,7 +156,7 @@ ordem e tom por item. Alembic 0001–0004 (`docs/migracoes.md`).
   e **sem auto-merge** — PR do Dependabot é revisado pelo dono, com
   atenção às restrições do pipeline de áudio (Python 3.11,
   `tensorflow<2.15.1`). Pinagem/lock continua sendo a #66. Pendentes da
-  #73, só pelo dono: workflow do gitleaks commitado na branch do PR
+  #73, só pelo dono: commitar o workflow do gitleaks
   (a integração do agente não tem permissão `workflows`), toggles do
   Dependabot/dependency graph e do secret scanning nativo no painel
   (o repositório é público para leitura desde 2026-12-15, então o
@@ -169,7 +178,7 @@ Revisão OWASP em 2026-12-17. Estado e regras permanentes:
   CSRF/TrustedHost. Pinagem de dependências, container não-root, Redis
   com senha, Actions por SHA e `/health`/`/docs` protegidos em produção
   também são issues próprias.
-- **Rate limiting/cotas (#65, implementado aguardando merge):** limite
+- **Rate limiting/cotas (#65, mergeado no PR #85 em 2026-12-24):** limite
   por IP do socket nos endpoints mutáveis (janela deslizante em memória,
   por processo; `X-Forwarded-For` ignorado sem proxy confiável — rever
   junto com a #64 no deploy), cota de jobs ativos e tetos do yt-dlp
@@ -219,14 +228,18 @@ autenticação na API: não expor na internet sem a proteção da #64.
 
 ## 8. Estado e pendências
 
-- Abertas: épico #1; validação real #6 (destrava #8/#19/#24); deploy
-  #25; segurança #64/#66; endurecimento do repositório #73 (Dependabot
-  mergeado no PR #77 em 2026-12-24; painel/ruleset/gitleaks com o
-  dono); governança #74 (alinhamento de premissas) e estudo de
-  publicação na Cloudflare #75. #65 (rate limiting/cotas) implementada
-  neste PR (#76), aguardando revisão/merge do dono — fecha com
-  evidência após o merge. #71 fechada com a evidência do PR #72
-  mergeado.
+- Abertas (conferido em 2026-12-25): épico #1; validação real #6 —
+  calibração de solo (#8), harmonia (#19) e qualidade (#24) depende
+  dela; deploy #25; segurança #64 (autenticação/CSRF/TrustedHost) e
+  #66 (supply chain/infra); endurecimento do repositório #73
+  (Dependabot mergeado no PR #77 em 2026-12-24; painel, workflow do
+  gitleaks, scan do histórico e ruleset com o dono); governança #74
+  (alinhamento de premissas — processo/documentação neste PR; logs por
+  allowlist + evento RED são a etapa seguinte) e estudo de publicação
+  na Cloudflare #75 (só estudo/decisão, sem deploy/gasto/exposição).
+  Fechadas com evidência: #65 (rate limiting/cotas, PR #85 mergeado em
+  2026-12-24) e #71 (PR #72 mergeado). PRs abertos do Dependabot
+  aguardam revisão do dono e não bloqueiam issues independentes.
 - Validação real em 2026-12-17 (“Colossenses e Suas Linhas de Amor”):
   áudio ponta a ponta rodou (yt-dlp, Demucs, Basic Pitch via ONNX,
   music21, solo, harmonia, qualidade, PDF); cifra real bloqueada por
