@@ -26,6 +26,7 @@ from app.core.observability import (
     correlation,
     get_logger,
     health_snapshot,
+    record_http_request,
 )
 from app.models import Track  # noqa: F401
 from app.worker.celery_app import celery_app
@@ -114,14 +115,41 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
+def _route_template(scope) -> str | None:
+    """Template completo da rota casada, com o prefixo do router.
+
+    ``scope["route"].path`` vem sem o prefixo de inclusão (``/tracks/...``
+    em vez de ``/api/tracks/...``); o prefixo é recuperado alinhando os
+    segmentos do template ao fim do caminho real — os segmentos que
+    sobram na frente são o prefixo estático. Nunca devolve caminho cru:
+    se o alinhamento não fechar, devolve o template como veio."""
+    route = scope.get("route")
+    template = getattr(route, "path", None)
+    if not template:
+        return None
+    path_segments = [seg for seg in (scope.get("path") or "").split("/") if seg]
+    template_segments = [seg for seg in template.split("/") if seg]
+    if len(path_segments) <= len(template_segments):
+        return template
+    tail = path_segments[-len(template_segments):] if template_segments else []
+    for real, templ in zip(tail, template_segments):
+        if not templ.startswith("{") and real != templ:
+            return template
+    prefix = path_segments[: len(path_segments) - len(template_segments)]
+    return "/" + "/".join(prefix + template_segments)
+
+
 class RequestIdMiddleware:
-    """Middleware ASGI puro: request_id por request + log de acesso.
+    """Middleware ASGI puro: request_id por request + evento RED.
 
     ASGI puro (não BaseHTTPMiddleware) para o contextvar de correlação
     valer de verdade dentro dos endpoints. Reaproveita o header
     ``X-Request-Id`` do cliente quando presente; devolve o id na resposta
-    para cruzar com o log. O log de acesso leva método, caminho (sem query
-    string, que pode carregar token), status e duração.
+    para cruzar com o log. Um único evento largo por requisição
+    (``event=http_request``, issue #74): método, **rota-template** (nunca
+    o caminho cru, que carrega id e pode carregar dado), status e
+    duração — os mesmos rótulos alimentam as métricas RED. Query string
+    e payload nunca entram no log.
     """
 
     def __init__(self, app):
@@ -155,27 +183,38 @@ class RequestIdMiddleware:
 
         started = time.monotonic()
         with correlation(request_id=request_id):
+            error: Exception | None = None
             try:
                 await self.app(scope, receive, send_with_request_id)
-            except Exception:
-                logger.exception(
-                    "request falhou",
-                    extra={
-                        "method": scope.get("method"),
-                        "path": scope.get("path"),
-                        "duration_ms": round((time.monotonic() - started) * 1000, 1),
-                    },
-                )
+            except Exception as exc:
+                error = exc
+                if status_code is None:
+                    status_code = 500
                 raise
-            logger.info(
-                "request",
-                extra={
-                    "method": scope.get("method"),
-                    "path": scope.get("path"),
+            finally:
+                duration = time.monotonic() - started
+                # Rota-template que o FastAPI casou (scope["route"]); sem
+                # casamento (404/static) vira "unmatched" nas métricas.
+                route = _route_template(scope)
+                method, safe_route = record_http_request(
+                    scope.get("method"), route, status_code, duration
+                )
+                extra = {
+                    "event": "http_request",
+                    "method": method,
+                    "route": safe_route,
                     "status_code": status_code,
-                    "duration_ms": round((time.monotonic() - started) * 1000, 1),
-                },
-            )
+                    "duration_ms": round(duration * 1000, 1),
+                }
+                if error is not None:
+                    extra["error_category"] = type(error).__name__
+                    logger.error(
+                        "request falhou",
+                        extra=extra,
+                        exc_info=(type(error), error, error.__traceback__),
+                    )
+                else:
+                    logger.info("request", extra=extra)
 
 
 @asynccontextmanager

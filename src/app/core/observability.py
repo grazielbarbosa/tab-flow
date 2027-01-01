@@ -3,14 +3,23 @@
 Três peças, só stdlib, sem serviço externo:
 
 1. **Logging estruturado JSON** com correlação por ``contextvars``
-   (``track_id``/``task_id``/``request_id``) e redação de segredos
-   reaproveitando ``app.core.errors.redact_sensitive`` — token que escapar
-   numa mensagem de log sai como ``[redigido]``, igual ao detalhe de erro.
-2. **Métricas em memória**: contadores por etapa/status e durações
-   (contagem, soma, máximo) por etapa. Escala pessoal: um dict com lock
-   basta; o snapshot entra no ``/health``. Métrica é por processo — API e
-   worker têm as suas; o que é compartilhado (fila, última falha) vem do
-   banco no health.
+   (``track_id``/``task_id``/``request_id``), campos extras por
+   **allowlist** (issue #74: só campo conhecido sai; extra desconhecido —
+   token, payload, query string, dado pessoal — é descartado, não apenas
+   redigido) e redação de segredos reaproveitando
+   ``app.core.errors.redact_sensitive`` como defesa em profundidade —
+   token que escapar numa mensagem de log sai como ``[redigido]``, igual
+   ao detalhe de erro. Valores são sanitizados contra log injection
+   (caracteres de controle viram espaço) e truncados.
+2. **Métricas em memória**: contadores por etapa/status, durações
+   (contagem, soma, máximo) por etapa e o evento RED da API (requisições
+   por método/rota-template/classe de status + duração por rota).
+   Decisão registrada na issue #74: métrica em memória, zerando no
+   restart, é aceita para o uso pessoal em processo único; o que é
+   compartilhado (fila, última falha) vem do banco no ``/health``.
+   Persistir só volta à mesa se houver réplicas/deploy multi-processo
+   (#25/#75). Escala pessoal: um dict com lock basta; o snapshot entra
+   no ``/health``. Métrica é por processo — API e worker têm as suas.
 3. **``health_snapshot(db, celery)``** para o endpoint ``/health``
    detalhado: banco responde?, broker responde?, quantas músicas por
    status, qual foi a última falha. Nunca levanta exceção: cada checagem
@@ -42,6 +51,7 @@ import re
 import sys
 import threading
 import time
+import traceback
 from datetime import datetime, timezone
 from typing import Any, Iterator
 
@@ -138,67 +148,98 @@ class RedactionFilter(logging.Filter):
 # Formatter JSON
 # --------------------------------------------------------------------------
 
-# Atributos padrão do LogRecord que não são "extra" do chamador.
-_RESERVED = frozenset(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {
-    "message",
-    "asctime",
-}
-
-
-_SENSITIVE_EXTRA_KEY = re.compile(
-    r"token|secret|password|passwd|authorization|cookie|credential|api[_-]?key",
-    re.IGNORECASE,
+# Allowlist de campos extras de log (issue #74, padrão OWASP): só campo
+# conhecido sai. Extra fora da lista — token, payload, query string, dado
+# pessoal, caminho cru com id — é descartado inteiro, sem depender de a
+# redação reconhecer o padrão. Campo novo entra aqui de propósito, com
+# teste; nunca "só passar no extra" achando que vai aparecer.
+ALLOWED_LOG_FIELDS = frozenset(
+    {
+        "event",
+        "method",
+        "route",
+        "status_code",
+        "duration_ms",
+        "stage",
+        "attempt",
+        "from_step",
+        "status",
+        "outcome",
+        "error_category",
+    }
 )
 
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+_MAX_FIELD_CHARS = 200
 
-def _redact_extra(key: str, value: Any) -> Any:
-    """Redige um extra de log: chave sensível some inteira; string passa
-    pela redação de padrões; dict/list são tratados recursivamente."""
-    if _SENSITIVE_EXTRA_KEY.search(key):
-        return "[redigido]"
+
+def _sanitize_text(value: str, max_chars: int = _MAX_FIELD_CHARS) -> str:
+    """Texto seguro para uma linha de log: sem caracteres de controle
+    (log injection não forja linha nem campo), redigido e truncado."""
+    return redact_sensitive(_CONTROL_CHARS.sub(" ", value), max_chars)
+
+
+def _sanitize_field(value: Any) -> Any:
+    """Valor de campo allowlistado: só escalar; string sanitizada.
+
+    Dict/list/objeto são descartados (retorna ``None`` como sentinela de
+    descarte via ``_DROP``) — estrutura aninhada é onde payload vaza."""
+    if isinstance(value, bool) or value is None:
+        return value
+    if isinstance(value, (int, float)):
+        return value
     if isinstance(value, str):
-        return redact_sensitive(value)
-    if isinstance(value, dict):
-        return {k: _redact_extra(str(k), v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_redact_extra(key, item) for item in value]
-    return value
+        return _sanitize_text(value)
+    return _DROP
+
+
+class _Drop:
+    pass
+
+
+_DROP = _Drop()
 
 
 class JsonFormatter(logging.Formatter):
     """Uma linha JSON por registro: ts, level, logger, msg, correlação, extras.
 
-    Extras passados via ``logger.info(..., extra={...})`` entram como campos
-    próprios (valores não serializáveis viram ``repr``). A mensagem e o
-    traceback passam por ``redact_sensitive`` aqui também — defesa em
-    profundidade além do ``RedactionFilter``.
+    Extras passados via ``logger.info(..., extra={...})`` só entram se
+    estiverem em ``ALLOWED_LOG_FIELDS`` e forem escalares (issue #74);
+    o resto é descartado. A mensagem e o traceback passam por
+    ``redact_sensitive`` aqui também — defesa em profundidade além do
+    ``RedactionFilter``.
     """
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
             "ts": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
-            "level": record.levelname,
-            "logger": record.name,
-            "msg": redact_sensitive(record.getMessage()),
+            "level": _sanitize_text(record.levelname, 20),
+            "logger": _sanitize_text(record.name, 100),
+            "msg": _sanitize_text(record.getMessage(), 2000),
         }
         for name in _CORRELATION_VARS:
             value = getattr(record, name, None)
             if value is not None:
-                payload[name] = (
-                    redact_sensitive(value) if isinstance(value, str) else value
-                )
-        for key, value in record.__dict__.items():
-            if (
-                key not in _RESERVED
-                and key not in _CORRELATION_VARS
-                and key not in payload
-                and not key.startswith("_")
-            ):
-                # Extra também é log: mesmo tratamento da mensagem.
-                payload[key] = _redact_extra(key, value)
+                sanitized = _sanitize_field(value)
+                if sanitized is not _DROP:
+                    payload[name] = sanitized
+        for key in ALLOWED_LOG_FIELDS:
+            if key in record.__dict__:
+                sanitized = _sanitize_field(record.__dict__[key])
+                if sanitized is not _DROP:
+                    payload[key] = sanitized
         if record.exc_info and record.exc_info[0] is not None:
-            payload["exc"] = redact_sensitive(self.formatException(record.exc_info))
-        return json.dumps(payload, ensure_ascii=False, default=repr)
+            # Só frames + categoria do erro: a mensagem da exceção pode
+            # carregar parâmetro de SQL, payload ou dado pessoal — a
+            # redação por padrão não garante pegar tudo (issue #74).
+            frames = traceback.extract_tb(record.exc_info[2])
+            lines = [
+                f"{frame.filename}:{frame.lineno} in {frame.name}"
+                for frame in frames
+            ]
+            lines.append(record.exc_info[0].__name__)
+            payload["exc"] = _sanitize_text("\n".join(lines), 4000)
+        return json.dumps(payload, ensure_ascii=False)
 
 
 def configure_logging(level: str | int | None = None, stream: Any = None) -> logging.Logger:
@@ -236,6 +277,7 @@ class Metrics:
 
     - ``increment(name, **labels)``: contador com rótulos (etapa/status).
     - ``observe_duration(stage, seconds)``: contagem/soma/máximo por etapa.
+    - ``observe_http_duration(method, route, seconds)``: idem por rota (RED).
     - ``snapshot()``: dict pronto para JSON (média calculada).
     """
 
@@ -243,6 +285,7 @@ class Metrics:
         self._lock = threading.Lock()
         self._counters: dict[str, int] = {}
         self._durations: dict[str, dict[str, float]] = {}
+        self._http_durations: dict[str, dict[str, float]] = {}
         self._started_at = time.monotonic()
 
     @staticmethod
@@ -257,31 +300,42 @@ class Metrics:
         with self._lock:
             self._counters[key] = self._counters.get(key, 0) + amount
 
+    @staticmethod
+    def _observe(bucket: dict, key: str, seconds: float) -> None:
+        entry = bucket.setdefault(
+            key, {"count": 0, "total_seconds": 0.0, "max_seconds": 0.0}
+        )
+        entry["count"] += 1
+        entry["total_seconds"] += seconds
+        entry["max_seconds"] = max(entry["max_seconds"], seconds)
+
     def observe_duration(self, stage: str, seconds: float) -> None:
         with self._lock:
-            entry = self._durations.setdefault(
-                stage, {"count": 0, "total_seconds": 0.0, "max_seconds": 0.0}
-            )
-            entry["count"] += 1
-            entry["total_seconds"] += seconds
-            entry["max_seconds"] = max(entry["max_seconds"], seconds)
+            self._observe(self._durations, stage, seconds)
+
+    def observe_http_duration(self, method: str, route: str, seconds: float) -> None:
+        with self._lock:
+            self._observe(self._http_durations, f"{method} {route}", seconds)
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
-            durations = {
-                stage: {
-                    "count": int(e["count"]),
-                    "avg_seconds": round(e["total_seconds"] / e["count"], 3)
-                    if e["count"]
-                    else 0.0,
-                    "max_seconds": round(e["max_seconds"], 3),
+            def summarize(bucket: dict) -> dict:
+                return {
+                    key: {
+                        "count": int(e["count"]),
+                        "avg_seconds": round(e["total_seconds"] / e["count"], 3)
+                        if e["count"]
+                        else 0.0,
+                        "max_seconds": round(e["max_seconds"], 3),
+                    }
+                    for key, e in sorted(bucket.items())
                 }
-                for stage, e in sorted(self._durations.items())
-            }
+
             return {
                 "uptime_seconds": round(time.monotonic() - self._started_at, 1),
                 "counters": dict(sorted(self._counters.items())),
-                "stage_durations": durations,
+                "stage_durations": summarize(self._durations),
+                "http_durations": summarize(self._http_durations),
             }
 
     def reset(self) -> None:
@@ -289,6 +343,7 @@ class Metrics:
         with self._lock:
             self._counters.clear()
             self._durations.clear()
+            self._http_durations.clear()
             self._started_at = time.monotonic()
 
 
@@ -305,14 +360,69 @@ def record_failure(stage: Any) -> None:
     metrics.increment("track_failures", stage=getattr(stage, "value", stage))
 
 
+_HTTP_METHODS = frozenset(
+    {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
+)
+
+
+def _safe_route(route: Any) -> str:
+    """Rota-template segura para métrica/log: sem query, sem controle.
+
+    Caminho cru (com id/query) nunca entra — cardinalidade e vazamento.
+    Qualquer coisa fora do formato de template vira ``unmatched``."""
+    if not isinstance(route, str):
+        return "unmatched"
+    if not route.startswith("/") or "?" in route or _CONTROL_CHARS.search(route):
+        return "unmatched"
+    return route[:_MAX_FIELD_CHARS]
+
+
+def record_http_request(
+    method: Any, route: Any, status_code: Any, duration_seconds: float
+) -> tuple[str, str]:
+    """RED da API (issue #74): taxa/erros/duração por método+rota-template.
+
+    Retorna ``(method, route)`` já normalizados para o evento de log usar
+    exatamente os mesmos rótulos da métrica."""
+    safe_method = method if method in _HTTP_METHODS else "OTHER"
+    safe_route = _safe_route(route)
+    if isinstance(status_code, int) and 100 <= status_code <= 599:
+        status_class = f"{status_code // 100}xx"
+    else:
+        status_class = "error"
+    metrics.increment(
+        "http_requests", method=safe_method, route=safe_route,
+        status_class=status_class,
+    )
+    metrics.observe_http_duration(safe_method, safe_route, duration_seconds)
+    return safe_method, safe_route
+
+
 @contextlib.contextmanager
 def stage_timer(stage: str) -> Iterator[None]:
-    """Mede a duração da etapa e registra mesmo se ela falhar."""
+    """Mede a etapa, registra a duração e emite um evento largo por etapa
+    (issue #74): ``event=stage``, etapa, desfecho, duração e, na falha, só
+    a categoria do erro (classe) — mensagem/traceback ficam no log de erro
+    de quem chamou, sem duplicar dado."""
     started = time.monotonic()
+    error_category = None
     try:
         yield
+    except BaseException as exc:
+        error_category = type(exc).__name__
+        raise
     finally:
-        metrics.observe_duration(stage, time.monotonic() - started)
+        duration = time.monotonic() - started
+        metrics.observe_duration(stage, duration)
+        extra: dict[str, Any] = {
+            "event": "stage",
+            "stage": stage,
+            "outcome": "error" if error_category else "ok",
+            "duration_ms": round(duration * 1000, 1),
+        }
+        if error_category:
+            extra["error_category"] = error_category
+        get_logger("stage").info("etapa", extra=extra)
 
 
 # --------------------------------------------------------------------------

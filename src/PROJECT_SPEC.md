@@ -129,7 +129,10 @@ ordem e tom por item. Alembic 0001–0004 (`docs/migracoes.md`).
 - `GET /api/library` (busca sem acento/caixa, paginação).
 - Setlists: CRUD, reordenação, `POST /api/setlists/{id}/document`.
 - Google: auth/callback (`state` em sessão assinada), status, desconectar.
-- `GET /health`; logs JSON com correlação e redação de segredos.
+- `GET /health`; logs JSON com correlação, campos extras por allowlist
+  e um evento largo RED por requisição (método, rota-template, status,
+  duração — nunca caminho cru, query ou payload) e por etapa do worker
+  (#74; detalhe em `docs/observabilidade.md`).
 
 ## 6. Stack, implantação e CI
 
@@ -207,9 +210,14 @@ Revisão OWASP em 2026-12-17. Estado e regras permanentes:
 - **Worker:** yt-dlp com `--no-playlist` e separador `--` antes da URL;
   `video_id` vindo do banco é validado e todo caminho é confinado sob
   `STORAGE_ROOT`; `apply_cleanup` exige `root` explícito.
-- **Logs/UI:** extras de log passam pela mesma redação de segredos da
-  mensagem; links externos da UI só viram `href` via `safeHttpUrl`
-  (http/https).
+- **Logs/UI:** extras de log só saem por allowlist de campos conhecidos
+  e escalares (#74) — token/payload/query/dado pessoal em extra é
+  descartado, valores são sanitizados contra log injection, traceback
+  leva só frames + categoria do erro e a redação de segredos da mensagem
+  segue como defesa em profundidade; links externos da UI só viram
+  `href` via `safeHttpUrl` (http/https). Métricas em memória zerando no
+  restart são decisão aceita para processo único (#74); persistir só se
+  houver réplicas/deploy multi-processo (#25/#75).
 - Mantido do desenho anterior: sem `shell=True`/`eval`/`pickle`, Celery
   com serialização JSON, erros públicos genéricos, token Google com
   permissão restrita, sem CORS e sem upload de arquivo do usuário.
@@ -228,14 +236,17 @@ autenticação na API: não expor na internet sem a proteção da #64.
 
 ## 8. Estado e pendências
 
-- Abertas (conferido em 2026-12-25): épico #1; validação real #6 —
+- Abertas (conferido em 2026-12-26): épico #1; validação real #6 —
   calibração de solo (#8), harmonia (#19) e qualidade (#24) depende
   dela; deploy #25; segurança #64 (autenticação/CSRF/TrustedHost) e
   #66 (supply chain/infra); endurecimento do repositório #73
   (Dependabot mergeado no PR #77 em 2026-12-24; painel, workflow do
   gitleaks, scan do histórico e ruleset com o dono); governança #74
-  (alinhamento de premissas — processo/documentação neste PR; logs por
-  allowlist + evento RED são a etapa seguinte) e estudo de publicação
+  (alinhamento de premissas — processo/documentação no PR #100
+  mergeado em 2026-12-25; logs por allowlist + evento RED + decisão de
+  métricas em memória entregues em PR em 2026-12-26, aguardando merge;
+  restam eventos de segurança, que dependem da #64, e monitoramento
+  ativo após o deploy #25) e estudo de publicação
   na Cloudflare #75 (só estudo/decisão, sem deploy/gasto/exposição).
   Fechadas com evidência: #65 (rate limiting/cotas, PR #85 mergeado em
   2026-12-24) e #71 (PR #72 mergeado). PRs abertos do Dependabot
