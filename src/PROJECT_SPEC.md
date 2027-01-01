@@ -236,7 +236,7 @@ autenticação na API: não expor na internet sem a proteção da #64.
 
 ## 8. Estado e pendências
 
-- Abertas (conferido em 2026-12-26): épico #1; validação real #6 —
+- Abertas (conferido em 2027-01-01): épico #1; validação real #6 —
   calibração de solo (#8), harmonia (#19) e qualidade (#24) depende
   dela; deploy #25; segurança #64 (autenticação/CSRF/TrustedHost) e
   #66 (supply chain/infra); endurecimento do repositório #73
@@ -244,10 +244,16 @@ autenticação na API: não expor na internet sem a proteção da #64.
   gitleaks, scan do histórico e ruleset com o dono); governança #74
   (alinhamento de premissas — processo/documentação no PR #100
   mergeado em 2026-12-25; logs por allowlist + evento RED + decisão de
-  métricas em memória entregues em PR em 2026-12-26, aguardando merge;
-  restam eventos de segurança, que dependem da #64, e monitoramento
-  ativo após o deploy #25) e estudo de publicação
-  na Cloudflare #75 (só estudo/decisão, sem deploy/gasto/exposição).
+  métricas em memória mergeados no PR #103 em 2027-01-01; restam
+  eventos de segurança, que dependem da #64, e monitoramento ativo
+  após o deploy #25) e estudo de publicação na Cloudflare #75
+  (estudo entregue em `docs/estudo-publicacao-cloudflare.md` em
+  2027-01-01, recomendando Tunnel+Access sobre a OCI a custo zero
+  contra ≈ US$ 6,67/mês de Containers/híbrido no cenário base de
+  50 músicas/mês; decisão é do dono, sem deploy/gasto/exposição).
+  Fato que afeta a #25: o Ampere A1 Always Free da OCI caiu para
+  2 OCPUs/12 GB em junho/2026 — `docs/deploy-oci.md` (4 OCPU/24 GB)
+  precisa redimensionar antes de subir a VM.
   Fechadas com evidência: #65 (rate limiting/cotas, PR #85 mergeado em
   2026-12-24) e #71 (PR #72 mergeado). PRs abertos do Dependabot
   aguardam revisão do dono e não bloqueiam issues independentes.
