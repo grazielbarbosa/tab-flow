@@ -1,4 +1,4 @@
-# Observabilidade do tab-flow (issue #26)
+# Observabilidade do tab-flow (issues #26 e #74)
 
 Sem serviço externo: log JSON em stdout, métricas em memória e um
 `/health` detalhado. Para uso pessoal (uma máquina, um worker), isso
@@ -69,12 +69,20 @@ Em memória, por processo (API e worker têm as suas; reiniciar zera):
 
 - `tracks_by_status{status=...}` — músicas que chegaram a cada status.
 - `track_failures{stage=...}` — falhas por etapa.
-- `stage_durations` — contagem, média e máximo por etapa (`download`,
-  `separacao`, `transcricao`, `publicacao`): é assim que se descobre se o
-  Demucs ficou lento ou se o download está travando.
+- `stage_durations` — contagem, média e máximo por etapa (`cifra`,
+  `audio`, `publicacao`): é assim que se descobre se o Demucs ficou
+  lento ou se o download está travando.
+- `http_requests{method,route,status_class}` + `http_durations` por
+  `método rota-template` — o RED da API (taxa, erros, duração), sem
+  cardinalidade de id/query: método fora do conjunto vira `OTHER` e
+  rota fora do formato de template vira `unmatched`.
 
-O que é compartilhado entre processos (fila por status, última falha) vem
-do banco no `/health`, não das métricas.
+**Decisão (issue #74):** métrica em memória zerando no restart é aceita
+para o uso pessoal em processo único — o que precisa sobreviver e ser
+compartilhado (fila por status, última falha) vem do banco no `/health`.
+Persistir métricas só volta à mesa se houver réplicas ou deploy
+multi-processo (#25/#75), quando o contador por processo deixaria de
+representar o todo.
 
 ## Alertas sugeridos (sem serviço externo)
 

@@ -296,7 +296,7 @@ def test_apply_cleanup_exige_root(tmp_path):
 # --- Log / UI / Compose ------------------------------------------------------
 
 
-def test_extras_de_log_sao_redigidos():
+def test_extras_de_log_fora_da_allowlist_sao_descartados():
     stream = io.StringIO()
     logger = logging.getLogger("tabflow.test-owasp")
     logger.handlers.clear()
@@ -315,8 +315,11 @@ def test_extras_de_log_sao_redigidos():
     )
     payload = json.loads(stream.getvalue())
     assert "valor-secreto" not in stream.getvalue()
-    assert payload["access_token"] == "[redigido]"
-    assert payload["nested"]["stage"] == "audio"
+    # Allowlist (#74): campo desconhecido é descartado inteiro, nem
+    # redigido aparece — mais forte que a redação por padrão anterior.
+    assert "access_token" not in payload
+    assert "detail" not in payload
+    assert "nested" not in payload
 
 
 def test_render_links_usa_safe_http_url():

@@ -209,3 +209,132 @@ def test_health_broker_explode_nao_levanta(monkeypatch):
     )
     assert snap["status"] == "degraded"
     assert "senha" not in snap["broker"]["error"]
+
+
+# --- allowlist de campos + RED (issue #74) ----------------------------------
+
+
+def test_extra_fora_da_allowlist_e_descartado():
+    logger, stream = _capture_logger()
+    logger.info(
+        "evento",
+        extra={
+            "stage": "audio",
+            "token": "segredo123",
+            "payload": {"cifra_text": "texto da cifra"},
+            "query_string": "access_token=segredo123",
+            "user_email": "pessoa@exemplo.com",
+            "path": "/api/tracks/42",
+        },
+    )
+    raw = stream.getvalue()
+    payload = json.loads(raw)
+    assert payload["stage"] == "audio"
+    for dropped in ("token", "payload", "query_string", "user_email", "path"):
+        assert dropped not in payload
+    assert "segredo123" not in raw
+    assert "pessoa@exemplo.com" not in raw
+    assert "texto da cifra" not in raw
+
+
+def test_extra_aninhado_e_descartado_mesmo_com_chave_permitida():
+    logger, stream = _capture_logger()
+    logger.info("evento", extra={"stage": {"aninhado": "segredo123"}})
+    payload = json.loads(stream.getvalue())
+    assert "stage" not in payload
+    assert "segredo123" not in stream.getvalue()
+
+
+def test_log_injection_nao_forja_linha_nem_campo():
+    logger, stream = _capture_logger()
+    with obs.correlation(task_id="abc\n{\"level\": \"ERROR\", \"msg\": \"forjado\"}"):
+        logger.info(
+            "ok\n{\"level\": \"ERROR\"}",
+            extra={"stage": "audio\r\nlinha forjada"},
+        )
+    lines = stream.getvalue().splitlines()
+    assert len(lines) == 1
+    payload = json.loads(lines[0])
+    assert payload["level"] == "INFO"
+    assert "\n" not in payload["msg"]
+    assert "\n" not in payload["stage"]
+    assert "\n" not in payload["task_id"]
+
+
+def test_record_http_request_red_por_rota_template():
+    obs.record_http_request("GET", "/api/tracks/{track_id}", 200, 0.05)
+    obs.record_http_request("GET", "/api/tracks/{track_id}", 404, 0.01)
+    snap = obs.metrics.snapshot()
+    counters = snap["counters"]
+    assert counters["http_requests{method=GET,route=/api/tracks/{track_id},status_class=2xx}"] == 1
+    assert counters["http_requests{method=GET,route=/api/tracks/{track_id},status_class=4xx}"] == 1
+    durations = snap["http_durations"]["GET /api/tracks/{track_id}"]
+    assert durations["count"] == 2
+
+
+def test_record_http_request_normaliza_metodo_e_rota_crua():
+    method, route = obs.record_http_request(
+        "BREW", "/api/tracks/42?access_token=segredo123", None, 0.01
+    )
+    assert (method, route) == ("OTHER", "unmatched")
+    snap = obs.metrics.snapshot()
+    assert "segredo123" not in json.dumps(snap)
+    assert snap["counters"]["http_requests{method=OTHER,route=unmatched,status_class=error}"] == 1
+
+
+def test_stage_timer_emite_evento_largo_por_etapa():
+    stream = io.StringIO()
+    stage_logger = logging.getLogger("tabflow.stage")
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(obs.JsonFormatter())
+    handler.addFilter(obs.CorrelationFilter())
+    stage_logger.addHandler(handler)
+    stage_logger.setLevel(logging.DEBUG)
+    stage_logger.propagate = False
+    try:
+        with obs.correlation(track_id=7):
+            with obs.stage_timer("audio"):
+                pass
+            with pytest.raises(ValueError):
+                with obs.stage_timer("publicacao"):
+                    raise ValueError("detalhe com token=segredo123")
+    finally:
+        stage_logger.removeHandler(handler)
+    events = [json.loads(line) for line in stream.getvalue().splitlines()]
+    assert [e["event"] for e in events] == ["stage", "stage"]
+    assert events[0]["stage"] == "audio" and events[0]["outcome"] == "ok"
+    assert events[0]["track_id"] == 7 and events[0]["duration_ms"] >= 0
+    assert events[1]["outcome"] == "error"
+    assert events[1]["error_category"] == "ValueError"
+    assert "segredo123" not in stream.getvalue()
+
+
+def test_evento_http_request_usa_rota_template_sem_query():
+    from fastapi.testclient import TestClient
+
+    import app.main as main
+
+    stream = io.StringIO()
+    api_logger = logging.getLogger("tabflow.api")
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(obs.JsonFormatter())
+    handler.addFilter(obs.CorrelationFilter())
+    api_logger.addHandler(handler)
+    try:
+        client = TestClient(main.app, raise_server_exceptions=False)
+        response = client.get("/api/tracks/424242?access_token=segredo123")
+    finally:
+        api_logger.removeHandler(handler)
+    events = [
+        json.loads(line)
+        for line in stream.getvalue().splitlines()
+        if '"http_request"' in line
+    ]
+    assert len(events) == 1
+    event = events[0]
+    assert event["method"] == "GET"
+    assert event["route"] == "/api/tracks/{track_id}"
+    assert event["status_code"] == response.status_code
+    assert event["duration_ms"] >= 0
+    assert "424242" not in stream.getvalue()
+    assert "segredo123" not in stream.getvalue()
