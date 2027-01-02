@@ -18,8 +18,10 @@
   setlists e PDF.
 - `src/app/api/auth.py`: início e callback do OAuth do Google.
 - `src/app/core/observability.py`, `rate_limit.py`, `job_quota.py`,
-  `errors.py`, `paths.py`: logs/métricas, rate limit por IP, cota de
-  jobs, erros públicos e confinamento de caminhos.
+  `errors.py`, `paths.py`, `access_control.py`: logs/métricas, rate
+  limit por IP, cota de jobs, erros públicos, confinamento de
+  caminhos e controle de acesso na origem (TrustedHost, CSRF, JWT do
+  Cloudflare Access — issue #64).
 - `src/app/services/`: scraper/parser da cifra, áudio/harmonia, Doc/PDF e
   Google Workspace.
 - `src/tests/`: suíte pytest (deps leves em `src/requirements-dev.txt`);
@@ -64,6 +66,12 @@ docker compose up --build
 - `SESSION_SECRET` (obrigatória no Compose; use um segredo forte em produção)
 - `SESSION_HTTPS_ONLY` (padrão: `false`; use `true` em produção com HTTPS)
 - `SUBPROCESS_TIMEOUT_SECONDS` (padrão: `3600`)
+- `TRUSTED_HOSTS` (padrão `localhost,127.0.0.1`; no deploy incluir o
+  hostname público), `ALLOWED_ORIGINS`, `DOCS_ENABLED` (padrão
+  `false`), `CF_ACCESS_TEAM_DOMAIN` + `CF_ACCESS_AUD` (juntos ligam a
+  validação do JWT do Access na origem; um só recusa a subida),
+  `CF_ACCESS_ALLOWED_EMAILS`, `REQUIRE_ACCESS_AUTH` (trava de deploy)
+  — issue #64
 - `RATE_LIMIT_WINDOW_SECONDS` / `RATE_LIMIT_MUTATING_PER_WINDOW` /
   `RATE_LIMIT_EXPENSIVE_PER_WINDOW` / `MAX_ACTIVE_JOBS` /
   `MAX_VIDEO_DURATION_SECONDS` / `MAX_VIDEO_FILESIZE_MB` (padrões
@@ -108,7 +116,7 @@ O Compose define banco, Redis, armazenamento, sessão e caminhos OAuth para API 
 - Redis possui healthcheck e `depends_on` condicionado à saúde, mas chamadas ainda devem tratar indisponibilidade.
 - API e worker compartilham um SQLite no volume, sujeito a locks e limitações de concorrência.
 - O retry do Celery e o reprocesso por etapa dependem da idempotência de cada etapa; mudança nessa área preserva e testa essa propriedade.
-- O OAuth armazena credenciais localmente em arquivo com permissão restrita; autenticação/CSRF/TrustedHost antes de expor é a issue #64.
+- O OAuth armazena credenciais localmente em arquivo com permissão restrita; TrustedHost/CSRF e validação do JWT do Access na origem entraram na issue #64 (auth só liga com `CF_ACCESS_TEAM_DOMAIN`+`CF_ACCESS_AUD`; sem isso, uso local em loopback e nada de expor).
 - A tablatura é corda/casa simplificada e tolera outliers da transcrição; calibração depende da validação de ouvido (issue #6).
 - O campo `google_drive_mxl_url` guarda um JSON com as URLs dos arquivos MusicXML enviados.
 - `requirements.txt` ainda não tem pin exato/lock (issue #66); `requirements-dev.txt` usa faixas compatíveis. Mudanças de dependência são avaliadas para Python 3.11 (Basic Pitch/tensorflow) e OCI ARM; PR do Dependabot não tem auto-merge.

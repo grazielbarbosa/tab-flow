@@ -1,3 +1,4 @@
+import re
 from functools import lru_cache
 
 from pydantic import Field, field_validator, model_validator
@@ -46,6 +47,55 @@ class Settings(BaseSettings):
     # arquivo baixado antes da extração do áudio.
     max_video_duration_seconds: int = Field(default=1800, gt=0)
     max_video_filesize_mb: int = Field(default=500, gt=0)
+    # Controle de acesso na origem (issue #64): TrustedHost e CSRF
+    # sempre ativos; JWT do Cloudflare Access quando configurado.
+    # TRUSTED_HOSTS é lista separada por vírgula — no deploy atrás do
+    # Tunnel, incluir o hostname público; host fora da lista é 400.
+    trusted_hosts: str = "localhost,127.0.0.1"
+    # Origens extras aceitas no CSRF (lista por vírgula, ex.:
+    # https://tabflow.exemplo.com); a própria origem sempre vale.
+    allowed_origins: str = ""
+    # /docs, /redoc e /openapi.json desligados por padrão (#64): ligar
+    # só localmente ou atrás do Access, nunca expostos sem auth.
+    docs_enabled: bool = False
+    # Cloudflare Access (caminho B da #75): team domain sem esquema
+    # (ex.: "minhaequipe" ou "minhaequipe.cloudflareaccess.com") e o
+    # AUD da aplicação Access. Os dois juntos ligam a validação do JWT
+    # na origem em toda rota; um só é erro de configuração.
+    cf_access_team_domain: str = ""
+    cf_access_aud: str = ""
+    # Allowlist opcional de e-mails do Access (lista por vírgula).
+    cf_access_allowed_emails: str = ""
+    # Trava de deploy: true exige team+AUD configurados, senão não sobe.
+    require_access_auth: bool = False
+
+    @property
+    def trusted_host_list(self) -> tuple[str, ...]:
+        return tuple(
+            host.strip().lower()
+            for host in self.trusted_hosts.split(",")
+            if host.strip()
+        )
+
+    @property
+    def allowed_origin_list(self) -> tuple[str, ...]:
+        return tuple(
+            origin.strip().rstrip("/")
+            for origin in self.allowed_origins.split(",")
+            if origin.strip()
+        )
+
+    @property
+    def cf_access_allowed_email_list(self) -> tuple[str, ...]:
+        return tuple(
+            email.strip().lower()
+            for email in self.cf_access_allowed_emails.split(",")
+            if email.strip()
+        )
+
+    @property
+    def access_auth_enabled(self) -> bool:
+        return bool(self.cf_access_team_domain and self.cf_access_aud)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -72,6 +122,46 @@ class Settings(BaseSettings):
                 '(ex.: python -c "import secrets; '
                 'print(secrets.token_urlsafe(32))"). '
                 "ALLOW_INSECURE_SESSION_SECRET=true só para teste local."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_access_control(self) -> "Settings":
+        # Normaliza o team domain: aceita "equipe",
+        # "equipe.cloudflareaccess.com" ou a URL completa; guarda só o
+        # rótulo da equipe, que é o que monta issuer/JWKS.
+        team = self.cf_access_team_domain.strip().lower()
+        team = re.sub(r"^https?://", "", team).rstrip("/")
+        team = team.removesuffix(".cloudflareaccess.com")
+        if team and not re.fullmatch(r"[a-z0-9][a-z0-9-]*", team):
+            raise ValueError(
+                "CF_ACCESS_TEAM_DOMAIN inválido: use o rótulo da equipe "
+                "(ex.: minhaequipe) ou minhaequipe.cloudflareaccess.com."
+            )
+        object.__setattr__(self, "cf_access_team_domain", team)
+        object.__setattr__(self, "cf_access_aud", self.cf_access_aud.strip())
+        if bool(team) != bool(self.cf_access_aud):
+            raise ValueError(
+                "CF_ACCESS_TEAM_DOMAIN e CF_ACCESS_AUD andam juntos: "
+                "configurar um só deixaria a API exposta sem validação "
+                "do JWT do Access (issue #64)."
+            )
+        if self.require_access_auth and not self.access_auth_enabled:
+            raise ValueError(
+                "REQUIRE_ACCESS_AUTH=true exige CF_ACCESS_TEAM_DOMAIN e "
+                "CF_ACCESS_AUD configurados; sem eles a API não sobe "
+                "(issue #64)."
+            )
+        if self.cf_access_allowed_emails.strip() and not self.access_auth_enabled:
+            raise ValueError(
+                "CF_ACCESS_ALLOWED_EMAILS sem CF_ACCESS_TEAM_DOMAIN/"
+                "CF_ACCESS_AUD não protege nada; configure o Access "
+                "inteiro ou remova a allowlist (issue #64)."
+            )
+        if not self.trusted_host_list:
+            raise ValueError(
+                "TRUSTED_HOSTS vazio recusaria todo Host; defina ao "
+                "menos o hostname local/público esperado (issue #64)."
             )
         return self
 

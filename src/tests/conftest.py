@@ -22,6 +22,10 @@ if len(os.environ.get("SESSION_SECRET", "")) < 32:
 # isto, o rate limit de produção (#65) barraria testes legítimos no meio
 # da corrida. Os testes do limiter instanciam o middleware com tetos
 # próprios; aqui só o ambiente de teste sobe os tetos.
+# O TestClient usa Host "testserver"; sem isto o TrustedHost (#64)
+# recusaria a suíte inteira. Produção/local segue no padrão
+# localhost,127.0.0.1 — "testserver" só entra no ambiente de teste.
+os.environ.setdefault("TRUSTED_HOSTS", "testserver,localhost,127.0.0.1")
 os.environ.setdefault("RATE_LIMIT_MUTATING_PER_WINDOW", "100000")
 os.environ.setdefault("RATE_LIMIT_EXPENSIVE_PER_WINDOW", "100000")
 

@@ -18,6 +18,10 @@ from app.api.sections import router as sections_router
 from app.api.setlists import router as setlists_router
 from app.models import setlist as _setlist_models  # noqa: F401
 from app.api.routes import router
+from app.core.access_control import (
+    AccessControlMiddleware,
+    CloudflareAccessValidator,
+)
 from app.core.config import settings
 from app.core.database import engine, ensure_schema, get_db
 from app.core.rate_limit import RateLimitMiddleware
@@ -224,7 +228,16 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="TabFlow MIR Pipeline", lifespan=lifespan)
+# /docs, /redoc e /openapi.json só com DOCS_ENABLED=true (#64): a
+# documentação interativa não fica exposta por padrão; quando ligada
+# atrás do Access, o JWT protege essas rotas como qualquer outra.
+app = FastAPI(
+    title="TabFlow MIR Pipeline",
+    lifespan=lifespan,
+    docs_url="/docs" if settings.docs_enabled else None,
+    redoc_url="/redoc" if settings.docs_enabled else None,
+    openapi_url="/openapi.json" if settings.docs_enabled else None,
+)
 # Rate limit (#65) é o middleware mais interno: a resposta 429 ainda
 # passa pelos headers de segurança e pelo request-id, que são externos.
 app.add_middleware(
@@ -238,6 +251,24 @@ app.add_middleware(
     secret_key=settings.session_secret,
     https_only=settings.session_https_only,
     same_site="lax",
+)
+# Controle de acesso na origem (#64): TrustedHost + CSRF sempre; JWT
+# do Cloudflare Access em toda rota quando configurado. Fica dentro
+# dos headers de segurança (recusa também sai com headers) e fora da
+# sessão/rate limit (recusa não consome cota nem cria sessão).
+app.add_middleware(
+    AccessControlMiddleware,
+    trusted_hosts=settings.trusted_host_list,
+    allowed_origins=settings.allowed_origin_list,
+    validator=(
+        CloudflareAccessValidator(
+            team_domain=settings.cf_access_team_domain,
+            audience=settings.cf_access_aud,
+            allowed_emails=settings.cf_access_allowed_email_list,
+        )
+        if settings.access_auth_enabled
+        else None
+    ),
 )
 app.add_middleware(SecurityHeadersMiddleware)
 # Último add_middleware = mais externo: request_id cobre também a sessão.

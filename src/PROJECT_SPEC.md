@@ -129,7 +129,10 @@ ordem e tom por item. Alembic 0001–0004 (`docs/migracoes.md`).
 - `GET /api/library` (busca sem acento/caixa, paginação).
 - Setlists: CRUD, reordenação, `POST /api/setlists/{id}/document`.
 - Google: auth/callback (`state` em sessão assinada), status, desconectar.
-- `GET /health`; logs JSON com correlação, campos extras por allowlist
+- `GET /health` (detalhado; atrás do Access quando configurado, sem
+  rota pública — #64); `/docs`/`/redoc`/`/openapi.json` desligados
+  por padrão (`DOCS_ENABLED=true` só local ou atrás do Access).
+  Logs JSON com correlação, campos extras por allowlist
   e um evento largo RED por requisição (método, rota-template, status,
   duração — nunca caminho cru, query ou payload) e por etapa do worker
   (#74; detalhe em `docs/observabilidade.md`).
@@ -173,14 +176,27 @@ ordem e tom por item. Alembic 0001–0004 (`docs/migracoes.md`).
 
 Revisão OWASP em 2026-12-17. Estado e regras permanentes:
 
-- **Sem autenticação por ora:** a API cria/cancela/reprocessa/edita/apaga
-  e revoga o Google sem login. Por isso o Compose local publica a porta
-  só em `127.0.0.1:8000` e a API **não deve ser exposta** (rede local ou
-  internet) antes de autenticação/proteção obrigatória — decisão
-  registrada em issue própria, ligada ao deploy OCI (#25), junto com
-  CSRF/TrustedHost. Pinagem de dependências, container não-root, Redis
-  com senha, Actions por SHA e `/health`/`/docs` protegidos em produção
-  também são issues próprias.
+- **Controle de acesso na origem (#64, 2027-01-02):** TrustedHost
+  (`TRUSTED_HOSTS`, padrão `localhost,127.0.0.1`; host estranho é 400)
+  e CSRF (método mutável com `Origin` estranha/`null` ou
+  `Sec-Fetch-Site: cross-site` é 403) sempre ativos, mesmo no uso
+  local. Com `CF_ACCESS_TEAM_DOMAIN`+`CF_ACCESS_AUD` configurados, a
+  origem valida o JWT do Cloudflare Access (RS256 contra o JWKS do
+  team domain, `iss`/`aud`/`exp`/`nbf`, allowlist opcional de
+  e-mails) em **toda** rota, sem exceção pública — `/health` e
+  `/docs` incluídos; sem token/inválido é 401 genérico, e-mail fora
+  da allowlist 403, JWKS indisponível sem cache 503 (fecha, nunca
+  abre). Configuração parcial ou `REQUIRE_ACCESS_AUTH=true` sem os
+  dois valores recusa a subida. `/docs`/`/redoc`/`/openapi.json`
+  desligados por padrão. Toda recusa vira evento de segurança no log
+  (`event=security_refusal` + `reason` categórico, sem host/origin/
+  e-mail/token — fecha os eventos de segurança que restavam da #74).
+  Sem o Access configurado continua valendo: Compose local só em
+  `127.0.0.1:8000` e **não expor** (rede local ou internet) — a
+  validação real com team domain/AUD do dono e o hostname público em
+  `TRUSTED_HOSTS` entram no deploy (#25), e a #64 só fecha com essa
+  evidência. Pinagem de dependências, container não-root, Redis com
+  senha e Actions por SHA seguem na #66.
 - **Rate limiting/cotas (#65, mergeado no PR #85 em 2026-12-24):** limite
   por IP do socket nos endpoints mutáveis (janela deslizante em memória,
   por processo; `X-Forwarded-For` ignorado sem proxy confiável — rever
@@ -231,32 +247,35 @@ de subida com `SESSION_SECRET` fraco, limites de payload, yt-dlp
 `127.0.0.1`. Decisões maiores: autenticação/proteção antes de expor +
 CSRF/TrustedHost (#64), rate limiting/cotas (#65), pinagem de
 dependências/não-root/Redis com senha (#66). **Checklist OWASP é
-requisito verificável antes de fechar feature/PR** (`AGENTS.md`). Sem
-autenticação na API: não expor na internet sem a proteção da #64.
+requisito verificável antes de fechar feature/PR** (`AGENTS.md`).
+Controle de acesso na origem implementado em 2027-01-02 (#64, ver
+bullet acima); expor continua proibido até o Access real estar
+configurado e validado no deploy (#25).
 
 ## 8. Estado e pendências
 
-- Abertas (conferido em 2027-01-01): épico #1; validação real #6 —
+- Abertas (conferido em 2027-01-02): épico #1; validação real #6 —
   calibração de solo (#8), harmonia (#19) e qualidade (#24) depende
-  dela; deploy #25; segurança #64 (autenticação/CSRF/TrustedHost) e
-  #66 (supply chain/infra); endurecimento do repositório #73
-  (Dependabot mergeado no PR #77 em 2026-12-24; painel, workflow do
-  gitleaks, scan do histórico e ruleset com o dono); governança #74
-  (alinhamento de premissas — processo/documentação no PR #100
-  mergeado em 2026-12-25; logs por allowlist + evento RED + decisão de
-  métricas em memória mergeados no PR #103 em 2027-01-01; restam
-  eventos de segurança, que dependem da #64, e monitoramento ativo
-  após o deploy #25) e estudo de publicação na Cloudflare #75
-  (estudo entregue em `docs/estudo-publicacao-cloudflare.md` em
-  2027-01-01, recomendando Tunnel+Access sobre a OCI a custo zero
-  contra ≈ US$ 6,67/mês de Containers/híbrido no cenário base de
-  50 músicas/mês; decisão é do dono, sem deploy/gasto/exposição).
-  Fato que afeta a #25: o Ampere A1 Always Free da OCI caiu para
-  2 OCPUs/12 GB em junho/2026 — `docs/deploy-oci.md` (4 OCPU/24 GB)
-  precisa redimensionar antes de subir a VM.
-  Fechadas com evidência: #65 (rate limiting/cotas, PR #85 mergeado em
-  2026-12-24) e #71 (PR #72 mergeado). PRs abertos do Dependabot
-  aguardam revisão do dono e não bloqueiam issues independentes.
+  dela; deploy #25 (VM OCI + `cloudflared`, redimensionada para
+  2 OCPU/12 GB após a redução do Always Free em jun/2026;
+  `docs/deploy-oci.md` ainda precisa refletir isso); segurança #64
+  (controle de acesso na origem implementado em 2027-01-02 — falta
+  validar com team domain/AUD reais no deploy para fechar) e #66
+  (supply chain/infra); endurecimento do repositório #73 (Dependabot
+  mergeado no PR #77 em 2026-12-24; painel, workflow do gitleaks,
+  scan do histórico e ruleset com o dono); governança #74 (processo/
+  documentação no PR #100 em 2026-12-25; logs por allowlist + evento
+  RED + métricas em memória no PR #103 em 2027-01-01; eventos de
+  segurança com a #64 em 2027-01-02; resta monitoramento ativo após
+  o deploy, agora issue própria #105) e backup/restauração #106
+  (pós-#75, depende da #25/#66). Estudo de publicação na Cloudflare
+  #75 **decidido e fechado em 2027-01-01**: dono aprovou o caminho B
+  (Tunnel + Access sobre a OCI, custo zero; Containers/híbrido
+  ≈ US$ 6,67/mês no cenário de 50 músicas/mês), PR #104 mergeado;
+  pendente confirmar domínio utilizável na conta Cloudflare.
+  Fechadas com evidência: #65 (rate limiting/cotas, PR #85 mergeado
+  em 2026-12-24), #71 (PR #72 mergeado) e #75 (decisão registrada).
+  Nenhum PR aberto em 2027-01-02 antes desta mudança.
 - Validação real em 2026-12-17 (“Colossenses e Suas Linhas de Amor”):
   áudio ponta a ponta rodou (yt-dlp, Demucs, Basic Pitch via ONNX,
   music21, solo, harmonia, qualidade, PDF); cifra real bloqueada por
