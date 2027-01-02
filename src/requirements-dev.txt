@@ -33,3 +33,5 @@ google-auth-oauthlib>=1.6.0,<2
 google-auth-httplib2>=0.4.4,<1
 # numpy 2.5+ exige Python >=3.12; o projeto é 3.11 (basic-pitch/tensorflow).
 numpy>=2.4.6,<2.5
+# Validação do JWT do Cloudflare Access na origem (issue #64).
+cryptography>=42,<100

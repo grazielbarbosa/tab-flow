@@ -166,6 +166,10 @@ ALLOWED_LOG_FIELDS = frozenset(
         "status",
         "outcome",
         "error_category",
+        # Categoria de recusa de segurança (#64): código fixo do
+        # middleware (untrusted_host, csrf_*, access_*), nunca o
+        # host/origin/e-mail/token que causou a recusa.
+        "reason",
     }
 )
 
